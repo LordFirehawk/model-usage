@@ -1,0 +1,31 @@
+{
+  "userStatus": {
+    "planStatus": {
+      "planInfo": {
+        "planName": "Pro",
+        "monthlyPromptCredits": 50000,
+        "monthlyFlowCredits": 150000
+      },
+      "availablePromptCredits": 42000,
+      "availableFlowCredits": 120000
+    },
+    "cascadeModelConfigData": {
+      "clientModelConfigs": [
+        {
+          "label": "Gemini Pro",
+          "quotaInfo": {
+            "remainingFraction": 0.91,
+            "resetTime": "2026-08-09T14:00:00Z"
+          }
+        },
+        {
+          "label": "Gemini Flash",
+          "quotaInfo": {
+            "remainingFraction": 0.84,
+            "resetTime": "2026-08-09T14:00:00Z"
+          }
+        }
+      ]
+    }
+  }
+}

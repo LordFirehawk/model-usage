@@ -1,0 +1,18 @@
+{
+  "rate_limits": {
+    "five_hour": {
+      "used_percentage": 23.5,
+      "resets_at": 1738425600
+    },
+    "seven_day": {
+      "used_percentage": 41.2,
+      "resets_at": 1738857600
+    }
+  },
+  "model": {
+    "display_name": "Claude Opus 4.6"
+  },
+  "account": {
+    "plan": "Max"
+  }
+}

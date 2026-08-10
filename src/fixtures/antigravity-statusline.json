@@ -1,0 +1,16 @@
+{
+  "plan_tier": "Google AI Pro",
+  "model": {
+    "display_name": "Gemini 3.5 Flash (High)"
+  },
+  "quota": {
+    "gemini-5h": {
+      "remaining_fraction": 0.82,
+      "reset_in_seconds": 6720
+    },
+    "gemini-weekly": {
+      "remaining_fraction": 0.13,
+      "reset_in_seconds": 421200
+    }
+  }
+}

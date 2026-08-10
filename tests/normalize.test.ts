@@ -1,0 +1,67 @@
+import { describe, expect, it } from "vitest";
+import {
+  normalizeClaudeOAuthUsage,
+  normalizeClaudePayload,
+} from "../src/lib/providers/claude";
+import {
+  normalizeAntigravityStatusline,
+  normalizeGetUserStatus,
+} from "../src/lib/providers/antigravity";
+import claudeFixture from "../src/fixtures/claude-statusline.json";
+import antigravityFixture from "../src/fixtures/antigravity-statusline.json";
+import antigravityUserStatus from "../src/fixtures/antigravity-userstatus.json";
+import codexFixture from "../src/fixtures/codex-ratelimits.json";
+
+describe("normalizeClaudePayload", () => {
+  it("maps five_hour and seven_day windows", () => {
+    const usage = normalizeClaudePayload(claudeFixture);
+    expect(usage.available).toBe(true);
+    expect(usage.limits.map((l) => l.id)).toEqual(["five_hour", "seven_day"]);
+    expect(usage.limits[0]?.name).toBe("Current session");
+    expect(usage.limits[0]?.remainingPercent).toBe(76.5);
+  });
+});
+
+describe("normalizeClaudeOAuthUsage", () => {
+  it("maps utilization buckets like Claude Plan usage", () => {
+    const usage = normalizeClaudeOAuthUsage(
+      {
+        five_hour: { utilization: 0, resets_at: "2026-08-09T18:00:00Z" },
+        seven_day: { utilization: 1, resets_at: "2026-08-12T20:59:00Z" },
+      },
+      "pro",
+    );
+    expect(usage.available).toBe(true);
+    expect(usage.plan).toBe("Pro");
+    expect(usage.source).toBe("official-api");
+    expect(usage.limits[0]?.usedPercent).toBe(0);
+    expect(usage.limits[0]?.remainingPercent).toBe(100);
+    expect(usage.limits[1]?.usedPercent).toBe(1);
+    expect(usage.limits[1]?.remainingPercent).toBe(99);
+  });
+});
+
+describe("normalizeAntigravityStatusline", () => {
+  it("keeps multiple quota buckets", () => {
+    const usage = normalizeAntigravityStatusline(antigravityFixture);
+    expect(usage.available).toBe(true);
+    expect(usage.limits.length).toBeGreaterThanOrEqual(2);
+    expect(usage.limits.some((l) => l.id === "gemini-5h")).toBe(true);
+  });
+});
+
+describe("normalizeGetUserStatus", () => {
+  it("maps model quotas and credits, consolidating Gemini models into one bar", () => {
+    const usage = normalizeGetUserStatus(antigravityUserStatus);
+    expect(usage.available).toBe(true);
+    expect(usage.plan).toBe("Pro");
+    expect(usage.limits.some((l) => l.id === "model:gemini")).toBe(true);
+    expect(usage.limits.some((l) => l.id === "prompt-credits")).toBe(true);
+  });
+});
+
+describe("codex fixture shape", () => {
+  it("contains primary window percent", () => {
+    expect(codexFixture.rateLimits.primary.usedPercent).toBeTypeOf("number");
+  });
+});
