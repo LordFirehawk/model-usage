@@ -32,7 +32,7 @@ async function main(): Promise<void> {
 
   if (command === "refresh") {
     const provider = (target ?? "codex") as ProviderId;
-    const usage = await refreshProvider(provider);
+    const usage = await refreshProvider(provider, { force: true });
     console.log(JSON.stringify(usage, null, 2));
     return;
   }

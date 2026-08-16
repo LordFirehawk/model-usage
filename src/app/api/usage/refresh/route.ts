@@ -14,6 +14,7 @@ export const dynamic = "force-dynamic";
 
 const BodySchema = z.object({
   provider: ProviderIdSchema.optional(),
+  force: z.boolean().optional(),
 });
 
 export async function POST(request: Request): Promise<NextResponse> {
@@ -28,13 +29,15 @@ export async function POST(request: Request): Promise<NextResponse> {
     body = {};
   }
 
+  const options = { force: body.force === true };
+
   if (body.provider) {
-    const usage = await refreshProvider(body.provider);
+    const usage = await refreshProvider(body.provider, options);
     // Always return the full dashboard snapshot so every card stays current.
     const payload = buildDashboardPayload(getAllLatestUsage());
     return NextResponse.json({ usage, ...payload });
   }
 
-  const usages = await refreshAllProviders();
+  const usages = await refreshAllProviders(options);
   return NextResponse.json(buildDashboardPayload(usages));
 }

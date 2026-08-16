@@ -11,13 +11,10 @@ export async function GET(request: Request): Promise<NextResponse> {
   const live = url.searchParams.get("live") === "1";
 
   if (live) {
-    const usages = await refreshAllProviders();
+    const usages = await refreshAllProviders({ force: true });
     return NextResponse.json(buildDashboardPayload(usages));
   }
 
-  let usages = getAllLatestUsage();
-  if (usages.length === 0) {
-    usages = await refreshAllProviders();
-  }
-  return NextResponse.json(buildDashboardPayload(usages));
+  // Cached snapshot only — live refresh is a separate parallel request per provider.
+  return NextResponse.json(buildDashboardPayload(getAllLatestUsage()));
 }

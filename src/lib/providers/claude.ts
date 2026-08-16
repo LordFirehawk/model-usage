@@ -271,6 +271,12 @@ export class ClaudeProvider implements UsageProvider {
   private async fromOAuth(): Promise<ProviderUsage> {
     const result = await loadLiveClaudeUsage();
     if (!result.ok) {
+      if (result.rateLimited === true) {
+        const cached = getLatestUsage("claude");
+        if (cached?.available === true) {
+          return { ...cached, error: result.error };
+        }
+      }
       const usage = unavailable(result.error);
       return isLikelyAuthFailure(result.error)
         ? withAuthReauthNeeded(usage)

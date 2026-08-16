@@ -5,13 +5,21 @@ import { cursorProvider } from "@/lib/providers/cursor";
 import type { ProviderId, ProviderUsage, UsageProvider } from "@/lib/types";
 import {
   getAllLatestUsage,
+  getLatestUsage,
   getProviderRow,
-  listProviders,
   saveLatestUsage,
 } from "@/lib/db/repository";
+import {
+  isFreshEnough,
+  isProviderRateLimited,
+} from "@/lib/dashboard/refresh-policy";
 import { rankProviders } from "@/lib/capacity/score";
 import { stampRefreshed } from "@/lib/providers/stamp";
 import { isoNow } from "@/lib/process";
+
+export type RefreshOptions = {
+  force?: boolean;
+};
 
 const providers: Record<ProviderId, UsageProvider> = {
   codex: codexProvider,
@@ -31,25 +39,74 @@ export function getAllProviders(): UsageProvider[] {
   return Object.values(providers);
 }
 
-export async function refreshProvider(id: ProviderId): Promise<ProviderUsage> {
-  const row = getProviderRow(id);
-  if (row && !row.enabled) {
-    const usage = stampRefreshed({
-      provider: id,
-      displayName: row.name,
-      limits: [],
-      available: false,
-      lastUpdated: isoNow(),
-      source: "manual",
-      error: "Provider is disabled in settings.",
-      adapterMethod: row.adapterMethod ?? undefined,
-    });
-    saveLatestUsage(usage);
-    return usage;
+function failedUsage(id: ProviderId, error: unknown): ProviderUsage {
+  return stampRefreshed({
+    provider: id,
+    displayName: getProvider(id).name,
+    limits: getLatestUsageLimits(id),
+    available: false,
+    lastUpdated: isoNow(),
+    source: "manual",
+    error:
+      error instanceof Error
+        ? error.message
+        : "Unexpected provider refresh failure.",
+  });
+}
+
+const inflightRefresh = new Map<ProviderId, Promise<ProviderUsage>>();
+
+export async function refreshProvider(
+  id: ProviderId,
+  options?: RefreshOptions,
+): Promise<ProviderUsage> {
+  const force = options?.force === true;
+
+  if (!force) {
+    const latest = getLatestUsage(id);
+    if (isProviderRateLimited(id) && latest !== undefined) {
+      return latest;
+    }
+    if (isFreshEnough(latest) && latest !== undefined) {
+      return latest;
+    }
   }
 
-  const usage = stampRefreshed(
-    await withTimeout(
+  const existing = inflightRefresh.get(id);
+  if (existing !== undefined) {
+    return existing;
+  }
+
+  const pending = runProviderRefresh(id);
+  inflightRefresh.set(id, pending);
+  try {
+    return await pending;
+  } finally {
+    if (inflightRefresh.get(id) === pending) {
+      inflightRefresh.delete(id);
+    }
+  }
+}
+
+async function runProviderRefresh(id: ProviderId): Promise<ProviderUsage> {
+  try {
+    const row = getProviderRow(id);
+    if (row && !row.enabled) {
+      const usage = stampRefreshed({
+        provider: id,
+        displayName: row.name,
+        limits: [],
+        available: false,
+        lastUpdated: isoNow(),
+        source: "manual",
+        error: "Provider is disabled in settings.",
+        adapterMethod: row.adapterMethod ?? undefined,
+      });
+      saveLatestUsage(usage);
+      return usage;
+    }
+
+    const raw = await withTimeout(
       getProvider(id).refresh(),
       PROVIDER_REFRESH_TIMEOUT_MS,
       () =>
@@ -62,71 +119,42 @@ export async function refreshProvider(id: ProviderId): Promise<ProviderUsage> {
           source: "manual",
           error: `Timed out refreshing ${id} after ${PROVIDER_REFRESH_TIMEOUT_MS / 1000}s.`,
         }),
-    ),
-  );
-  saveLatestUsage(usage);
-  return usage;
+    );
+    // Keep the snapshot's original lastUpdated when serving a 429 cache.
+    const usage = isProviderRateLimited(id) ? raw : stampRefreshed(raw);
+    saveLatestUsage(usage);
+    return usage;
+  } catch (error: unknown) {
+    const usage = failedUsage(id, error);
+    try {
+      saveLatestUsage(usage);
+    } catch {
+      // Keep returning the isolated failure even if SQLite write fails.
+    }
+    return usage;
+  }
 }
 
-export async function refreshAllProviders(): Promise<ProviderUsage[]> {
-  const enabled = new Set(
-    listProviders().filter((p) => p.enabled).map((p) => p.id as ProviderId),
+export async function refreshAllProviders(
+  options?: RefreshOptions,
+): Promise<ProviderUsage[]> {
+  const settled = await Promise.allSettled(
+    ORDERED_IDS.map((id) => refreshProvider(id, options)),
   );
 
-  await Promise.all(
-    getAllProviders().map(async (provider) => {
-      if (!enabled.has(provider.id)) {
-        const usage = stampRefreshed({
-          provider: provider.id,
-          displayName: provider.name,
-          limits: [],
-          available: false,
-          lastUpdated: isoNow(),
-          source: "manual",
-          error: "Provider is disabled in settings.",
-        });
-        saveLatestUsage(usage);
-        return;
-      }
-      try {
-        const usage = stampRefreshed(
-          await withTimeout(
-            provider.refresh(),
-            PROVIDER_REFRESH_TIMEOUT_MS,
-            () =>
-              stampRefreshed({
-                provider: provider.id,
-                displayName: provider.name,
-                limits: getLatestUsageLimits(provider.id),
-                available: false,
-                lastUpdated: isoNow(),
-                source: "manual",
-                error: `Timed out refreshing ${provider.id} after ${PROVIDER_REFRESH_TIMEOUT_MS / 1000}s.`,
-              }),
-          ),
-        );
-        saveLatestUsage(usage);
-      } catch (error: unknown) {
-        const usage = stampRefreshed({
-          provider: provider.id,
-          displayName: provider.name,
-          limits: getLatestUsageLimits(provider.id),
-          available: false,
-          lastUpdated: isoNow(),
-          source: "manual",
-          error:
-            error instanceof Error
-              ? error.message
-              : "Unexpected provider refresh failure.",
-        });
-        saveLatestUsage(usage);
-      }
-    }),
-  );
+  const byId = new Map<ProviderId, ProviderUsage>();
+  for (const [index, result] of settled.entries()) {
+    const id = ORDERED_IDS[index];
+    if (!id) {
+      continue;
+    }
+    byId.set(
+      id,
+      result.status === "fulfilled" ? result.value : failedUsage(id, result.reason),
+    );
+  }
 
-  // Return complete ordered snapshot after every provider has been refreshed.
-  const latest = getAllLatestUsage();
-  return ORDERED_IDS.map((id) => latest.find((item) => item.provider === id)).filter(
+  return ORDERED_IDS.map((id) => byId.get(id)).filter(
     (item): item is ProviderUsage => Boolean(item),
   );
 }
@@ -158,7 +186,32 @@ async function withTimeout<T>(
 export async function detectAllProviders(): Promise<
   Awaited<ReturnType<UsageProvider["detect"]>>[]
 > {
-  return Promise.all(getAllProviders().map((provider) => provider.detect()));
+  const all = getAllProviders();
+  const settled = await Promise.allSettled(
+    all.map((provider) => provider.detect()),
+  );
+  return settled.flatMap((result, index) => {
+    if (result.status === "fulfilled") {
+      return [result.value];
+    }
+    const provider = all[index];
+    if (!provider) {
+      return [];
+    }
+    return [
+      {
+        provider: provider.id,
+        installed: false,
+        usageAvailable: false,
+        adapterMethod: provider.name,
+        notes: [],
+        lastError:
+          result.reason instanceof Error
+            ? result.reason.message
+            : "Provider detection failed.",
+      },
+    ];
+  });
 }
 
 export function buildDashboardPayload(usages: ProviderUsage[]): {

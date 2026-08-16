@@ -5,6 +5,10 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import { which } from "@/lib/process";
+import {
+  markProviderRateLimited,
+  parseRetryAfterMs,
+} from "@/lib/dashboard/refresh-policy";
 
 const execFileAsync = promisify(execFile);
 
@@ -54,7 +58,7 @@ export type ClaudeAuthResult =
 
 export type ClaudeUsageFetchResult =
   | { ok: true; data: ClaudeOAuthUsage; plan?: string }
-  | { ok: false; error: string; unauthorized?: boolean };
+  | { ok: false; error: string; unauthorized?: boolean; rateLimited?: boolean };
 
 function credentialsFilePath(): string {
   return path.join(homedir(), ".claude", ".credentials.json");
@@ -269,6 +273,19 @@ export async function fetchClaudeOAuthUsage(
         unauthorized: true,
         error:
           "Claude OAuth token rejected. Run personal CLI: `claude auth login --claudeai --email personal-account`, then refresh.",
+      };
+    }
+
+    if (response.status === 429) {
+      const retryAfterMs = parseRetryAfterMs(
+        response.headers.get("retry-after"),
+      );
+      markProviderRateLimited("claude", retryAfterMs);
+      return {
+        ok: false,
+        rateLimited: true,
+        error:
+          "Claude usage API rate-limited (HTTP 429). Showing the last snapshot. Wait a few minutes before refreshing again.",
       };
     }
 
