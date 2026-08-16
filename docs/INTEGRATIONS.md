@@ -24,12 +24,15 @@ Recorded against the CLIs available on this machine while building the MVP.
 
 ## Antigravity
 
-- **Detected version:** `agy 1.1.11`
-- **Primary method:** Local `language_server` ConnectRPC
-  - `POST /exa.language_server_pb.LanguageServerService/GetUserStatus`
-  - CSRF token + loopback port discovered from the running process
+- **Detected version:** `agy 1.1.12`
+- **Primary method:** Antigravity CLI Keychain OAuth (macOS `gemini` / `antigravity`)
+  - Refresh via Google OAuth installed-app client
+  - `POST https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary`
+  - Plan from `loadCodeAssist` `paidTier` / `currentTier`
+  - IDE does not need to be running
+- **Fallback:** Local `language_server` ConnectRPC `GetUserStatus` when already running
 - **Secondary method:** Status-line `quota` object ingest
-- **Normalization:** Effort variants collapsed to model families; multiple quotas kept separate
+- **Normalization:** Gemini and Claude+GPT weekly / 5-hour buckets kept separate
 
 ## Cursor
 

@@ -77,21 +77,21 @@ npm run collector -- ingest claude < payload.json
 
 ### Antigravity
 
-**Method:** Local `language_server` `GetUserStatus` + optional status-line quota JSON  
-**Detected version on this machine during build:** `1.1.11`
+**Method:** Antigravity CLI Keychain OAuth → Cloud Code `retrieveUserQuotaSummary`
+**Detected version on this machine during build:** `1.1.12`
 
-When Antigravity is running, the adapter discovers the local loopback `language_server`, calls:
+Live quota does **not** require the Antigravity IDE. After a one-time `agy` sign-in, tokens live in the macOS Keychain (`service=gemini`, `account=antigravity`). Refresh uses:
 
 ```text
-/exa.language_server_pb.LanguageServerService/GetUserStatus
+POST https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary
 ```
 
-and maps:
+and maps the same buckets as the Antigravity UI:
 
-- per-model `quotaInfo.remainingFraction` / `resetTime`
-- prompt/flow credit balances
+- Gemini weekly / Gemini 5 hour
+- Claude + GPT weekly / Claude + GPT 5 hour
 
-It does **not** flatten multiple quotas into one number.
+If Keychain tokens are missing, a running local `language_server` or status-line ingest is used as fallback.
 
 Optional status-line backup: `scripts/antigravity-statusline.sh` → `/api/ingest/antigravity`.
 
@@ -135,7 +135,7 @@ Useful pages:
 
 If Claude shows unavailable: open Claude Code after configuring the status-line collector so rate limits are emitted after the first API response.
 
-If Antigravity shows unavailable: open the Antigravity app/CLI so `language_server` is listening on localhost.
+If Antigravity shows unavailable: run `agy` once and complete Google sign-in. The IDE does not need to stay open.
 
 ## Development
 
@@ -151,7 +151,7 @@ Next.js (127.0.0.1)
   └── provider adapters
         ├── Codex app-server
         ├── Claude statusline ingest
-        ├── Antigravity GetUserStatus / statusline
+        ├── Antigravity Cloud Code quota / statusline
         └── Cursor manual
   └── SQLite snapshots
   └── Dashboard / History / Settings / Debug
