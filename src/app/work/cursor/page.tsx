@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronDown, RefreshCw, User, Users } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -82,7 +82,7 @@ function StatCard({
   );
 }
 
-function UserRow({
+const UserRow = memo(function UserRow({
   user,
   planUsage,
   spendLimit,
@@ -93,8 +93,12 @@ function UserRow({
   planUsage: CursorTeamSnapshot["planUsage"];
   spendLimit: CursorTeamSnapshot["spendLimit"];
   isExpanded: boolean;
-  onToggle: () => void;
+  onToggle: (userId: number) => void;
 }): React.JSX.Element {
+  const handleToggle = useCallback(() => {
+    onToggle(user.userId);
+  }, [onToggle, user.userId]);
+
   const remainingIncludedPercent =
     typeof user.includedRemainingPercent === "number"
       ? user.includedRemainingPercent
@@ -106,7 +110,7 @@ function UserRow({
       : 100;
 
   return (
-    <Collapsible open={isExpanded} onOpenChange={onToggle}>
+    <Collapsible open={isExpanded} onOpenChange={handleToggle}>
       <CollapsibleTrigger className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left outline-none transition-colors hover:bg-muted/40">
         {/* User Info */}
         <div className="flex items-center gap-2.5 min-w-[170px] w-1/5 shrink-0">
@@ -222,7 +226,7 @@ function UserRow({
       </CollapsibleContent>
     </Collapsible>
   );
-}
+});
 
 export default function WorkCursorPage(): React.JSX.Element {
   const [snapshot, setSnapshot] = useState<CursorTeamSnapshot | null>(null);
@@ -230,6 +234,7 @@ export default function WorkCursorPage(): React.JSX.Element {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [expandedUsers, setExpandedUsers] = useState<Record<number, boolean>>({});
+  const [isLoaded, setIsLoaded] = useState(false);
 
   useEffect(() => {
     try {
@@ -239,34 +244,38 @@ export default function WorkCursorPage(): React.JSX.Element {
       }
     } catch {
       // ignore
+    } finally {
+      setIsLoaded(true);
     }
   }, []);
 
-  const toggleUser = (userId: number): void => {
-    setExpandedUsers((prev) => {
-      const next = { ...prev, [userId]: !prev[userId] };
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // ignore
-      }
-      return next;
-    });
-  };
-
-  const setAllExpanded = (expanded: boolean): void => {
-    if (!snapshot) return;
-    const next: Record<number, boolean> = {};
-    for (const u of snapshot.users) {
-      next[u.userId] = expanded;
-    }
-    setExpandedUsers(next);
+  useEffect(() => {
+    if (!isLoaded) return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(expandedUsers));
     } catch {
       // ignore
     }
-  };
+  }, [expandedUsers, isLoaded]);
+
+  const toggleUser = useCallback((userId: number): void => {
+    setExpandedUsers((prev) => ({
+      ...prev,
+      [userId]: !prev[userId],
+    }));
+  }, []);
+
+  const setAllExpanded = useCallback(
+    (expanded: boolean): void => {
+      if (!snapshot) return;
+      const next: Record<number, boolean> = {};
+      for (const u of snapshot.users) {
+        next[u.userId] = expanded;
+      }
+      setExpandedUsers(next);
+    },
+    [snapshot],
+  );
 
   const load = useCallback(async (force = false): Promise<void> => {
     if (force) {
@@ -304,10 +313,16 @@ export default function WorkCursorPage(): React.JSX.Element {
     void load(false);
   }, [load]);
 
-  const allExpanded =
-    snapshot && snapshot.users.length > 0
-      ? snapshot.users.every((u) => Boolean(expandedUsers[u.userId]))
-      : false;
+  const allExpanded = useMemo(() => {
+    if (!snapshot || snapshot.users.length === 0) return false;
+    return snapshot.users.every((u) => Boolean(expandedUsers[u.userId]));
+  }, [snapshot, expandedUsers]);
+
+  const dailyAnalytics = snapshot?.analytics.daily;
+  const reversedDaily = useMemo(() => {
+    if (!dailyAnalytics) return [];
+    return [...dailyAnalytics].reverse();
+  }, [dailyAnalytics]);
 
   return (
     <div className="space-y-4">
@@ -433,7 +448,7 @@ export default function WorkCursorPage(): React.JSX.Element {
                   planUsage={snapshot.planUsage}
                   spendLimit={snapshot.spendLimit}
                   isExpanded={Boolean(expandedUsers[user.userId])}
-                  onToggle={() => toggleUser(user.userId)}
+                  onToggle={toggleUser}
                 />
               ))}
             </Card>
@@ -517,7 +532,7 @@ export default function WorkCursorPage(): React.JSX.Element {
                   </tr>
                 </thead>
                 <tbody>
-                  {[...snapshot.analytics.daily].reverse().map((day) => (
+                  {reversedDaily.map((day) => (
                     <tr
                       key={day.date}
                       className="border-b border-border/40 last:border-0"

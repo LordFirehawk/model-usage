@@ -1,5 +1,5 @@
 import Database from "better-sqlite3";
-import { existsSync } from "node:fs";
+import { access } from "node:fs/promises";
 import path from "node:path";
 import { homedir } from "node:os";
 
@@ -16,6 +16,8 @@ export type CursorAuthSnapshot = {
   email?: string;
   membershipType?: string;
   accessToken: string;
+  /** GetMe body kept from token validation so callers need not re-fetch it. */
+  me?: Record<string, unknown>;
 };
 
 function supportRoot(): string {
@@ -33,20 +35,30 @@ function stateDbForProfile(profileDirName: string): string {
 /** Work (Cursor) tab: Cursor IDE sessions for work-team team. */
 const WORK_PROFILE_CANDIDATES = ["Cursor", "Cursor-Work"] as const;
 
-function readItem(dbPath: string, key: string): string | undefined {
+function readItems(dbPath: string, keys: string[]): Map<string, string> {
+  const items = new Map<string, string>();
+  if (keys.length === 0) {
+    return items;
+  }
   let db: Database.Database | undefined;
   try {
     db = new Database(dbPath, { readonly: true, fileMustExist: true });
-    const row = db
-      .prepare(`SELECT value FROM ItemTable WHERE key = ?`)
-      .get(key) as { value: string | null } | undefined;
-    const value = row?.value?.trim();
-    return value && value.length > 0 ? value : undefined;
+    const placeholders = keys.map(() => "?").join(",");
+    const rows = db
+      .prepare(`SELECT key, value FROM ItemTable WHERE key IN (${placeholders})`)
+      .all(...keys) as Array<{ key: string; value: string | null }>;
+    for (const row of rows) {
+      const value = row?.value?.trim();
+      if (value && value.length > 0) {
+        items.set(row.key, value);
+      }
+    }
   } catch {
-    return undefined;
+    return items;
   } finally {
     db?.close();
   }
+  return items;
 }
 
 function jwtExpSeconds(token: string): number | undefined {
@@ -111,7 +123,10 @@ async function tryRefreshAccessToken(
   }
 }
 
-async function tokenWorks(accessToken: string): Promise<boolean> {
+/** Validates the token and returns the GetMe body, so callers can reuse it. */
+async function fetchGetMe(
+  accessToken: string,
+): Promise<Record<string, unknown> | undefined> {
   try {
     const response = await fetch(
       "https://api2.cursor.sh/aiserver.v1.DashboardService/GetMe",
@@ -129,33 +144,44 @@ async function tokenWorks(accessToken: string): Promise<boolean> {
       },
     );
     if (!response.ok) {
-      return false;
+      return undefined;
     }
     const json: unknown = await response.json();
     if (typeof json !== "object" || json === null) {
-      return false;
+      return undefined;
     }
     const record = json as Record<string, unknown>;
-    return typeof record.email === "string" || typeof record.userId === "number";
+    const valid =
+      typeof record.email === "string" || typeof record.userId === "number";
+    return valid ? record : undefined;
   } catch {
-    return false;
+    return undefined;
   }
 }
 
-function readAuthFromProfile(
+async function readAuthFromProfile(
   profileKind: CursorProfileKind,
   profileDirName: string,
-):
+): Promise<
   | (Omit<CursorAuthSnapshot, "accessToken"> & {
       accessToken?: string;
       refreshToken?: string;
     })
-  | undefined {
+  | undefined
+> {
   const stateDbPath = stateDbForProfile(profileDirName);
-  if (!existsSync(stateDbPath)) {
+  try {
+    await access(stateDbPath);
+  } catch {
     return undefined;
   }
-  const accessToken = readItem(stateDbPath, "cursorAuth/accessToken");
+  const items = readItems(stateDbPath, [
+    "cursorAuth/accessToken",
+    "cursorAuth/cachedEmail",
+    "cursorAuth/stripeMembershipType",
+    "cursorAuth/refreshToken",
+  ]);
+  const accessToken = items.get("cursorAuth/accessToken");
   if (!accessToken) {
     return undefined;
   }
@@ -163,10 +189,10 @@ function readAuthFromProfile(
     profileKind,
     profileDirName,
     stateDbPath,
-    email: readItem(stateDbPath, "cursorAuth/cachedEmail"),
-    membershipType: readItem(stateDbPath, "cursorAuth/stripeMembershipType"),
+    email: items.get("cursorAuth/cachedEmail"),
+    membershipType: items.get("cursorAuth/stripeMembershipType"),
     accessToken,
-    refreshToken: readItem(stateDbPath, "cursorAuth/refreshToken"),
+    refreshToken: items.get("cursorAuth/refreshToken"),
   };
 }
 
@@ -184,7 +210,7 @@ export async function resolveCursorAuth(
   const candidates = WORK_PROFILE_CANDIDATES;
 
   for (const profileDirName of candidates) {
-    const raw = readAuthFromProfile(kind, profileDirName);
+    const raw = await readAuthFromProfile(kind, profileDirName);
     if (!raw?.accessToken) {
       continue;
     }
@@ -198,7 +224,8 @@ export async function resolveCursorAuth(
     }
 
     // Prefer live GetMe validation over JWT exp — some sessions still work past exp claims.
-    if (!(await tokenWorks(accessToken))) {
+    const me = await fetchGetMe(accessToken);
+    if (!me) {
       continue;
     }
 
@@ -209,6 +236,7 @@ export async function resolveCursorAuth(
       email: raw.email,
       membershipType: raw.membershipType,
       accessToken,
+      me,
     };
   }
 

@@ -126,7 +126,7 @@ async function writeCache(snapshot: CursorTeamSnapshot): Promise<void> {
   await mkdir(path.dirname(cachePath()), { recursive: true });
   await writeFile(
     cachePath(),
-    `${JSON.stringify({ savedAt: isoNow(), snapshot }, null, 2)}\n`,
+    `${JSON.stringify({ savedAt: isoNow(), snapshot })}\n`,
     "utf8",
   );
 }
@@ -268,6 +268,113 @@ type MutableUserAgg = {
   includedCalls: number;
 };
 
+async function fetchPagesConcurrently(
+  token: string,
+  teamId: number,
+  startPage: number,
+  endPage: number,
+  pageSize: number,
+  concurrency = 6,
+): Promise<Map<number, Record<string, unknown> | undefined>> {
+  const results = new Map<number, Record<string, unknown> | undefined>();
+  const pages: number[] = [];
+  for (let p = startPage; p <= endPage; p++) {
+    pages.push(p);
+  }
+
+  let index = 0;
+  async function worker() {
+    while (index < pages.length) {
+      const pageNum = pages[index++];
+      const res = await postDashboard(token, "GetFilteredUsageEvents", {
+        teamId,
+        page: pageNum,
+        pageSize,
+      });
+      results.set(pageNum, res);
+    }
+  }
+
+  const workerCount = Math.min(concurrency, pages.length);
+  const workers = Array.from({ length: workerCount }, () => worker());
+  await Promise.all(workers);
+  return results;
+}
+
+function processUsageEvents(
+  events: unknown[],
+  startMs: number,
+  endMs: number,
+  users: Map<number, MutableUserAgg>,
+): { eventsScanned: number; oldest: number } {
+  let eventsScanned = 0;
+  let oldest = Number.POSITIVE_INFINITY;
+
+  for (const item of events) {
+    const event = asRecord(item);
+    if (!event) {
+      continue;
+    }
+    const ts = asNumber(event.timestamp);
+    if (ts > 0 && ts < oldest) {
+      oldest = ts;
+    }
+    if (ts > 0 && (ts < startMs || ts > endMs)) {
+      continue;
+    }
+    const userId = asNumber(event.owningUser);
+    if (userId <= 0) {
+      continue;
+    }
+    const usage = asRecord(event.tokenUsage) ?? {};
+    const kind = typeof event?.kind === "string" ? event.kind.toUpperCase() : "";
+    const isUsageBased =
+      kind.includes("USAGE_BASED") ||
+      kind.includes("ON_DEMAND") ||
+      Boolean(event?.isUsageBased) ||
+      Boolean(event?.isPaid);
+    const isIncluded =
+      kind.includes("INCLUDED") ||
+      kind.includes("BUSINESS") ||
+      kind.includes("PRO") ||
+      kind.includes("ULTRA");
+
+    const totalCents = asNumber(usage.totalCents);
+    const chargedCents = asNumber(event?.chargedCents);
+    const onDemandCents = isUsageBased
+      ? chargedCents > 0
+        ? chargedCents
+        : totalCents
+      : 0;
+
+    const existing = users.get(userId) ?? {
+      userId,
+      events: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      apiCostCents: 0,
+      onDemandCostCents: 0,
+      includedCalls: 0,
+    };
+    existing.events += 1;
+    existing.inputTokens += asNumber(usage.inputTokens);
+    existing.outputTokens += asNumber(usage.outputTokens);
+    existing.cacheReadTokens += asNumber(usage.cacheReadTokens);
+    existing.cacheWriteTokens += asNumber(usage.cacheWriteTokens);
+    existing.apiCostCents += totalCents;
+    existing.onDemandCostCents += onDemandCents;
+    if (isIncluded) {
+      existing.includedCalls += 1;
+    }
+    users.set(userId, existing);
+    eventsScanned += 1;
+  }
+
+  return { eventsScanned, oldest };
+}
+
 async function collectPerUserUsage(
   token: string,
   teamId: number,
@@ -276,95 +383,111 @@ async function collectPerUserUsage(
 ): Promise<{ users: Map<number, MutableUserAgg>; eventsScanned: number; complete: boolean }> {
   const users = new Map<number, MutableUserAgg>();
   let eventsScanned = 0;
-  let page = 1;
   const pageSize = 200;
   let complete = false;
 
-  while (page <= 100) {
-    const payload = await postDashboard(token, "GetFilteredUsageEvents", {
-      teamId,
-      page,
-      pageSize,
-    });
-    const events = payload?.usageEventsDisplay;
-    if (!Array.isArray(events) || events.length === 0) {
+  const payload1 = await postDashboard(token, "GetFilteredUsageEvents", {
+    teamId,
+    page: 1,
+    pageSize,
+  });
+  const events1 = payload1?.usageEventsDisplay;
+  if (!Array.isArray(events1) || events1.length === 0) {
+    return { users, eventsScanned: 0, complete: true };
+  }
+
+  const { eventsScanned: scanned1, oldest: oldest1 } = processUsageEvents(
+    events1,
+    startMs,
+    endMs,
+    users,
+  );
+  eventsScanned += scanned1;
+
+  const total = asNumber(payload1?.totalUsageEventsCount);
+  if (total > 0 && 1 * pageSize >= total) {
+    return { users, eventsScanned, complete: true };
+  }
+  if (Number.isFinite(oldest1) && oldest1 < startMs) {
+    return { users, eventsScanned, complete: true };
+  }
+
+  if (total > 0) {
+    const totalPages = Math.ceil(total / pageSize);
+    const maxPages = Math.min(100, totalPages);
+    if (maxPages > 1) {
+      const pageResults = await fetchPagesConcurrently(
+        token,
+        teamId,
+        2,
+        maxPages,
+        pageSize,
+        6,
+      );
+
+      for (let page = 2; page <= maxPages; page++) {
+        const payload = pageResults.get(page);
+        const events = payload?.usageEventsDisplay;
+        if (!Array.isArray(events) || events.length === 0) {
+          complete = true;
+          break;
+        }
+
+        const { eventsScanned: scanned, oldest } = processUsageEvents(
+          events,
+          startMs,
+          endMs,
+          users,
+        );
+        eventsScanned += scanned;
+
+        const pageTotal = asNumber(payload?.totalUsageEventsCount);
+        const effectiveTotal = pageTotal > 0 ? pageTotal : total;
+        if (effectiveTotal > 0 && page * pageSize >= effectiveTotal) {
+          complete = true;
+          break;
+        }
+        if (Number.isFinite(oldest) && oldest < startMs) {
+          complete = true;
+          break;
+        }
+      }
+    } else {
       complete = true;
-      break;
     }
+  } else {
+    let page = 2;
+    while (page <= 100) {
+      const payload = await postDashboard(token, "GetFilteredUsageEvents", {
+        teamId,
+        page,
+        pageSize,
+      });
+      const events = payload?.usageEventsDisplay;
+      if (!Array.isArray(events) || events.length === 0) {
+        complete = true;
+        break;
+      }
 
-    let oldest = Number.POSITIVE_INFINITY;
-    for (const item of events) {
-      const event = asRecord(item);
-      if (!event) {
-        continue;
-      }
-      const ts = asNumber(event.timestamp);
-      if (ts > 0 && ts < oldest) {
-        oldest = ts;
-      }
-      if (ts > 0 && (ts < startMs || ts > endMs)) {
-        continue;
-      }
-      const userId = asNumber(event.owningUser);
-      if (userId <= 0) {
-        continue;
-      }
-      const usage = asRecord(event.tokenUsage) ?? {};
-      const kind = typeof event?.kind === "string" ? event.kind.toUpperCase() : "";
-      const isUsageBased =
-        kind.includes("USAGE_BASED") ||
-        kind.includes("ON_DEMAND") ||
-        Boolean(event?.isUsageBased) ||
-        Boolean(event?.isPaid);
-      const isIncluded =
-        kind.includes("INCLUDED") ||
-        kind.includes("BUSINESS") ||
-        kind.includes("PRO") ||
-        kind.includes("ULTRA");
+      const { eventsScanned: scanned, oldest } = processUsageEvents(
+        events,
+        startMs,
+        endMs,
+        users,
+      );
+      eventsScanned += scanned;
 
-      const totalCents = asNumber(usage.totalCents);
-      const chargedCents = asNumber(event?.chargedCents);
-      const onDemandCents = isUsageBased
-        ? chargedCents > 0
-          ? chargedCents
-          : totalCents
-        : 0;
-
-      const existing = users.get(userId) ?? {
-        userId,
-        events: 0,
-        inputTokens: 0,
-        outputTokens: 0,
-        cacheReadTokens: 0,
-        cacheWriteTokens: 0,
-        apiCostCents: 0,
-        onDemandCostCents: 0,
-        includedCalls: 0,
-      };
-      existing.events += 1;
-      existing.inputTokens += asNumber(usage.inputTokens);
-      existing.outputTokens += asNumber(usage.outputTokens);
-      existing.cacheReadTokens += asNumber(usage.cacheReadTokens);
-      existing.cacheWriteTokens += asNumber(usage.cacheWriteTokens);
-      existing.apiCostCents += totalCents;
-      existing.onDemandCostCents += onDemandCents;
-      if (isIncluded) {
-        existing.includedCalls += 1;
+      const pageTotal = asNumber(payload?.totalUsageEventsCount);
+      if (pageTotal > 0 && page * pageSize >= pageTotal) {
+        complete = true;
+        break;
       }
-      users.set(userId, existing);
-      eventsScanned += 1;
+      if (Number.isFinite(oldest) && oldest < startMs) {
+        complete = true;
+        break;
+      }
+      page += 1;
     }
-
-    const total = asNumber(payload?.totalUsageEventsCount);
-    if (total > 0 && page * pageSize >= total) {
-      complete = true;
-      break;
-    }
-    if (Number.isFinite(oldest) && oldest < startMs) {
-      complete = true;
-      break;
-    }
-    page += 1;
   }
 
   return { users, eventsScanned, complete };
@@ -418,7 +541,8 @@ export async function collectCursorTeamSnapshot(options?: {
   const token = auth.accessToken;
 
   const cachedTeam = readCachedTeam(auth.stateDbPath);
-  const me = await postDashboard(token, "GetMe", {});
+  // resolveCursorAuth already fetched GetMe to validate the token; reuse that body.
+  const me = auth.me ?? (await postDashboard(token, "GetMe", {}));
   const teamId = asNumber(me?.teamId) || cachedTeam?.teamId || 0;
   if (teamId <= 0) {
     throw new Error(
@@ -585,7 +709,6 @@ export async function collectCursorTeamSnapshot(options?: {
       asNumber(hardLimitPayload?.hardLimit) > 0
         ? asNumber(hardLimitPayload?.hardLimit)
         : null,
-    members,
     models,
     users,
     analytics: {

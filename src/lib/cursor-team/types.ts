@@ -83,7 +83,6 @@ export type CursorTeamSnapshot = {
     limitType: string;
   };
   hardLimitUsd: number | null;
-  members: CursorTeamMember[];
   models: CursorTeamModelUsage[];
   users: CursorTeamUserUsage[];
   analytics: {

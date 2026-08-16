@@ -9,7 +9,11 @@ export async function GET(request: Request): Promise<NextResponse> {
 
   try {
     const snapshot = await collectCursorTeamSnapshot({ force });
-    return NextResponse.json(snapshot);
+    return NextResponse.json(snapshot, {
+      headers: {
+        "Cache-Control": "private, max-age=60, stale-while-revalidate=300",
+      },
+    });
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "Failed to load Cursor team data";
