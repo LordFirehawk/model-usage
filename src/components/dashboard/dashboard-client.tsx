@@ -6,6 +6,11 @@ import {
   CapacityRankingCard,
   ProviderCard,
 } from "@/components/dashboard/provider-card";
+import {
+  DASHBOARD_PROVIDER_ORDER,
+  mergeProviderUsage,
+  placeholderUsage,
+} from "@/lib/dashboard/merge-usage";
 import type { CapacityRanking, ProviderId, ProviderUsage } from "@/lib/types";
 import type { ProviderModelStats } from "@/lib/model-stats/types";
 import { RefreshCw } from "lucide-react";
@@ -16,12 +21,12 @@ interface DashboardPayload {
   refreshedAt: string;
 }
 
-const ORDER: ProviderId[] = ["codex", "claude", "antigravity", "cursor"];
-
 export function DashboardClient(): React.JSX.Element {
   const [data, setData] = useState<DashboardPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState<ReadonlySet<ProviderId>>(
+    () => new Set(),
+  );
   const [reauthing, setReauthing] = useState<ProviderId | null>(null);
   const [reauthMessage, setReauthMessage] = useState<string | null>(null);
   const [modelStats, setModelStats] = useState<ProviderModelStats[]>([]);
@@ -30,6 +35,18 @@ export function DashboardClient(): React.JSX.Element {
   const applyPayload = useCallback((json: DashboardPayload): void => {
     setData(json);
     setError(null);
+  }, []);
+
+  const markRefreshing = useCallback((id: ProviderId, on: boolean): void => {
+    setRefreshing((prev) => {
+      const next = new Set(prev);
+      if (on) {
+        next.add(id);
+      } else {
+        next.delete(id);
+      }
+      return next;
+    });
   }, []);
 
   const refreshModelStats = useCallback(
@@ -48,7 +65,7 @@ export function DashboardClient(): React.JSX.Element {
           `/api/model-stats${qs ? `?${qs}` : ""}`,
         );
         if (!response.ok) {
-          throw new Error(`Model stats failed (${response.status})`);
+          return;
         }
         const json = (await response.json()) as {
           providers: ProviderModelStats[];
@@ -61,8 +78,8 @@ export function DashboardClient(): React.JSX.Element {
         } else {
           setModelStats(json.providers);
         }
-      } catch (err: unknown) {
-        setError(err instanceof Error ? err.message : "Model stats failed");
+      } catch {
+        // Keep quota cards usable; model-stats failure is per-provider.
       } finally {
         setModelStatsLoading(false);
       }
@@ -70,33 +87,54 @@ export function DashboardClient(): React.JSX.Element {
     [],
   );
 
-  const refresh = useCallback(
-    async (provider?: ProviderId): Promise<void> => {
-      setRefreshing(provider ?? "all");
+  const refreshOne = useCallback(
+    async (
+      provider: ProviderId,
+      options?: { force?: boolean },
+    ): Promise<void> => {
+      markRefreshing(provider, true);
       try {
         const response = await fetch("/api/usage/refresh", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(provider ? { provider } : {}),
+          body: JSON.stringify({
+            provider,
+            force: options?.force === true,
+          }),
         });
         if (!response.ok) {
-          throw new Error(`Refresh failed (${response.status})`);
+          return;
         }
         const json = (await response.json()) as DashboardPayload & {
           usage?: ProviderUsage;
         };
+        const usage = json.usage;
+        if (usage !== undefined) {
+          setData((prev) => mergeProviderUsage(prev, usage));
+          setError(null);
+          return;
+        }
         applyPayload({
           usages: json.usages,
           ranking: json.ranking,
           refreshedAt: json.refreshedAt,
         });
-      } catch (err: unknown) {
-        setError(err instanceof Error ? err.message : "Refresh failed");
+      } catch {
+        // Leave cached card data in place so one network failure cannot blank siblings.
       } finally {
-        setRefreshing(null);
+        markRefreshing(provider, false);
       }
     },
-    [applyPayload],
+    [applyPayload, markRefreshing],
+  );
+
+  const refreshAll = useCallback(
+    async (options?: { force?: boolean }): Promise<void> => {
+      await Promise.allSettled(
+        DASHBOARD_PROVIDER_ORDER.map((id) => refreshOne(id, options)),
+      );
+    },
+    [refreshOne],
   );
 
   const reauth = useCallback(async (provider: ProviderId): Promise<void> => {
@@ -121,13 +159,34 @@ export function DashboardClient(): React.JSX.Element {
   }, []);
 
   const onAutoRefresh = useEffectEvent(() => {
-    void refresh();
+    void refreshAll();
   });
 
   useEffect(() => {
-    void refresh();
-    void refreshModelStats();
-  }, [refresh, refreshModelStats]);
+    let cancelled = false;
+
+    async function bootstrap(): Promise<void> {
+      try {
+        const cached = await fetch("/api/usage");
+        if (cached.ok && !cancelled) {
+          const json = (await cached.json()) as DashboardPayload;
+          applyPayload(json);
+        }
+      } catch {
+        // Live refreshes below still run.
+      }
+      if (cancelled) {
+        return;
+      }
+      void refreshAll();
+      void refreshModelStats();
+    }
+
+    void bootstrap();
+    return () => {
+      cancelled = true;
+    };
+  }, [applyPayload, refreshAll, refreshModelStats]);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -136,25 +195,9 @@ export function DashboardClient(): React.JSX.Element {
     return () => window.clearInterval(id);
   }, []);
 
-  const usages = ORDER.map(
+  const usages = DASHBOARD_PROVIDER_ORDER.map(
     (id) =>
-      data?.usages.find((item) => item.provider === id) ??
-      ({
-        provider: id,
-        displayName:
-          id === "codex"
-            ? "Codex"
-            : id === "claude"
-              ? "Claude Code"
-              : id === "antigravity"
-                ? "Antigravity"
-                : "Cursor",
-        limits: [],
-        available: false,
-        lastUpdated: new Date().toISOString(),
-        source: "manual" as const,
-        error: "Waiting for first refresh…",
-      } satisfies ProviderUsage),
+      data?.usages.find((item) => item.provider === id) ?? placeholderUsage(id),
   );
 
   return (
@@ -163,9 +206,7 @@ export function DashboardClient(): React.JSX.Element {
         <div>
           <p className="text-sm text-muted-foreground">
             Last refreshed:{" "}
-            {data?.refreshedAt
-              ? formatClock(data.refreshedAt)
-              : "—"}
+            {data?.refreshedAt ? formatClock(data.refreshedAt) : "—"}
           </p>
           {error ? <p className="mt-1 text-sm text-amber-300">{error}</p> : null}
           {reauthMessage ? (
@@ -174,15 +215,18 @@ export function DashboardClient(): React.JSX.Element {
         </div>
         <Button
           onClick={() => {
-            void refresh();
+            void refreshAll({ force: true });
             void refreshModelStats({ force: true });
           }}
-          disabled={refreshing !== null || reauthing !== null || modelStatsLoading}
+          disabled={
+            refreshing.size === DASHBOARD_PROVIDER_ORDER.length ||
+            reauthing !== null
+          }
           variant="secondary"
         >
           <RefreshCw
             className={
-              refreshing === "all" || modelStatsLoading ? "animate-spin" : ""
+              refreshing.size > 0 || modelStatsLoading ? "animate-spin" : ""
             }
           />
           Refresh all
@@ -194,8 +238,8 @@ export function DashboardClient(): React.JSX.Element {
           <ProviderCard
             key={usage.provider}
             usage={usage}
-            refreshing={refreshing === usage.provider || refreshing === "all"}
-            onRefresh={() => void refresh(usage.provider)}
+            refreshing={refreshing.has(usage.provider)}
+            onRefresh={() => void refreshOne(usage.provider, { force: true })}
             reauthing={reauthing === usage.provider}
             onReauth={() => void reauth(usage.provider)}
             modelStats={modelStats.find((item) => item.provider === usage.provider)}
