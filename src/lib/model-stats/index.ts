@@ -5,10 +5,13 @@ import { collectCodexModelStats } from "@/lib/model-stats/codex";
 import { collectCursorModelStats } from "@/lib/model-stats/cursor";
 import type { ProviderId } from "@/lib/types";
 
-function antigravityUnavailable(): ProviderModelStats {
-  const period = resolveBillingPeriod("antigravity");
+function unavailableStats(
+  provider: ProviderId,
+  note: string,
+): ProviderModelStats {
+  const period = resolveBillingPeriod(provider);
   return {
-    provider: "antigravity",
+    provider,
     models: [],
     source: "local history",
     scannedAt: isoNow(),
@@ -16,8 +19,29 @@ function antigravityUnavailable(): ProviderModelStats {
     periodStart: new Date(period.startMs).toISOString(),
     periodEnd: new Date(period.endMs).toISOString(),
     periodLabel: period.label,
-    note: "Antigravity does not expose local per-model token history yet (only live remaining quotas).",
+    note,
   };
+}
+
+function antigravityUnavailable(): ProviderModelStats {
+  return unavailableStats(
+    "antigravity",
+    "Antigravity does not expose local per-model token history yet (only live remaining quotas).",
+  );
+}
+
+async function collectSafely(
+  provider: ProviderId,
+  task: () => Promise<ProviderModelStats>,
+): Promise<ProviderModelStats> {
+  try {
+    return await task();
+  } catch (error: unknown) {
+    return unavailableStats(
+      provider,
+      error instanceof Error ? error.message : "Model stats failed.",
+    );
+  }
 }
 
 export async function collectAllModelStats(options?: {
@@ -30,19 +54,29 @@ export async function collectAllModelStats(options?: {
 
   const tasks: Array<Promise<ProviderModelStats>> = [];
   if (wanted.has("codex")) {
-    tasks.push(collectCodexModelStats());
+    tasks.push(collectSafely("codex", () => collectCodexModelStats()));
   }
   if (wanted.has("claude")) {
-    tasks.push(collectClaudeModelStats());
+    tasks.push(collectSafely("claude", () => collectClaudeModelStats()));
   }
   if (wanted.has("antigravity")) {
     tasks.push(Promise.resolve(antigravityUnavailable()));
   }
   if (wanted.has("cursor")) {
-    tasks.push(collectCursorModelStats({ force: options?.force }));
+    tasks.push(
+      collectSafely("cursor", () =>
+        collectCursorModelStats({ force: options?.force }),
+      ),
+    );
   }
 
-  const results = await Promise.all(tasks);
+  const settled = await Promise.allSettled(tasks);
+  const results: ProviderModelStats[] = [];
+  for (const result of settled) {
+    if (result.status === "fulfilled") {
+      results.push(result.value);
+    }
+  }
   const order: ProviderId[] = ["codex", "claude", "antigravity", "cursor"];
   return order
     .map((id) => results.find((item) => item.provider === id))
