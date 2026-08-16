@@ -246,8 +246,9 @@ export default function SettingsPage(): React.JSX.Element {
                       </Button>
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      Live GetUserStatus is used automatically when Antigravity
-                      is running. The status-line collector is optional backup.
+                      Live quota uses Antigravity CLI Keychain tokens against
+                      Google Cloud Code. The IDE does not need to stay open.
+                      The status-line collector is optional backup.
                     </p>
                   </div>
                 ) : null}

@@ -23,7 +23,7 @@ export async function GET(): Promise<NextResponse> {
     notes: [
       "Codex uses app-server account/rateLimits/read",
       "Claude uses status-line ingest only",
-      "Antigravity prefers local GetUserStatus; email/name are never stored in snapshots",
+      "Antigravity uses CLI Keychain OAuth retrieveUserQuotaSummary; email/name are never stored in snapshots",
       "Cursor uses live DashboardService Spending when signed in (manual fallback)",
     ],
   });

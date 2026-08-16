@@ -132,14 +132,34 @@ async function startCursorCliReauth(): Promise<ReauthResult> {
 }
 
 async function startAntigravityReauth(): Promise<ReauthResult> {
+  const executable = await which("agy");
+  if (process.platform === "darwin" && executable) {
+    const shellCommand = [
+      "clear",
+      'echo "AI Capacity — personal Antigravity CLI login"',
+      `echo "Sign in as ${PERSONAL_EMAIL} (Gmail) if prompted."`,
+      'echo "The dashboard reads Keychain tokens — quit agy after sign-in."',
+      'echo "The Antigravity IDE does not need to stay open."',
+      "echo",
+      JSON.stringify(executable),
+    ].join("; ");
+    const result = await openMacTerminal(shellCommand);
+    if (result.ok) {
+      return {
+        ok: true,
+        message: `Opened Terminal for Antigravity CLI login (${PERSONAL_EMAIL}). Finish sign-in there, then refresh — you can quit agy afterward.`,
+      };
+    }
+    return result;
+  }
   if (process.platform === "darwin") {
     return openMacApp("/Applications/Antigravity.app");
   }
-  const executable = await which("agy");
   if (!executable) {
     return {
       ok: false,
-      message: "Antigravity not found. Open the Antigravity app and sign in.",
+      message:
+        "agy CLI not found on PATH. Install Antigravity CLI, sign in once, then refresh. The IDE does not need to stay open.",
     };
   }
   const { spawn } = await import("node:child_process");
@@ -151,7 +171,7 @@ async function startAntigravityReauth(): Promise<ReauthResult> {
   child.unref();
   return {
     ok: true,
-    message: `Started Antigravity. Sign in as ${PERSONAL_EMAIL}, then refresh this card.`,
+    message: `Started agy. Sign in as ${PERSONAL_EMAIL}, then refresh this card. You can quit agy afterward.`,
   };
 }
 

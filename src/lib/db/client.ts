@@ -96,7 +96,7 @@ function migrate(sqlite: Database.Database): void {
   `);
   seed.run("codex", "Codex", "local-cli", "Codex app-server account/rateLimits/read");
   seed.run("claude", "Claude Code", "statusline", "Claude Code status-line JSON");
-  seed.run("antigravity", "Antigravity", "local-cli", "GetUserStatus + status-line");
+  seed.run("antigravity", "Antigravity", "local-cli", "Cloud Code retrieveUserQuotaSummary");
   seed.run("cursor", "Cursor", "manual", "Manual tracking");
 }
 

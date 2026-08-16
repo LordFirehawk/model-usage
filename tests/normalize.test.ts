@@ -6,10 +6,12 @@ import {
 import {
   normalizeAntigravityStatusline,
   normalizeGetUserStatus,
+  normalizeRetrieveUserQuotaSummary,
 } from "../src/lib/providers/antigravity";
 import claudeFixture from "../src/fixtures/claude-statusline.json";
 import antigravityFixture from "../src/fixtures/antigravity-statusline.json";
 import antigravityUserStatus from "../src/fixtures/antigravity-userstatus.json";
+import antigravityQuotaSummary from "../src/fixtures/antigravity-quota-summary.json";
 import codexFixture from "../src/fixtures/codex-ratelimits.json";
 
 describe("normalizeClaudePayload", () => {
@@ -57,6 +59,30 @@ describe("normalizeGetUserStatus", () => {
     expect(usage.plan).toBe("Pro");
     expect(usage.limits.some((l) => l.id === "model:gemini")).toBe(true);
     expect(usage.limits.some((l) => l.id === "prompt-credits")).toBe(true);
+  });
+});
+
+describe("normalizeRetrieveUserQuotaSummary", () => {
+  it("maps Gemini and Claude+GPT weekly/5h buckets from Cloud Code", () => {
+    const usage = normalizeRetrieveUserQuotaSummary(
+      antigravityQuotaSummary,
+      "Google AI Pro",
+    );
+    expect(usage.available).toBe(true);
+    expect(usage.plan).toBe("Google AI Pro");
+    expect(usage.source).toBe("official-api");
+    expect(usage.limits.map((limit) => limit.id)).toEqual([
+      "gemini-5h",
+      "gemini-weekly",
+      "3p-5h",
+      "3p-weekly",
+    ]);
+    expect(usage.limits.find((limit) => limit.id === "3p-weekly")?.name).toBe(
+      "Claude + GPT weekly",
+    );
+    expect(
+      usage.limits.find((limit) => limit.id === "gemini-weekly")?.remainingPercent,
+    ).toBe(83);
   });
 });
 

@@ -17,7 +17,15 @@ import {
   which,
 } from "@/lib/process";
 import type { DetectionStatus, ProviderUsage, UsageLimit, UsageProvider } from "@/lib/types";
-import { withAuthReauthNeeded } from "@/lib/providers/auth-prompt";
+import {
+  isLikelyAuthFailure,
+  withAuthReauthNeeded,
+} from "@/lib/providers/auth-prompt";
+import {
+  loadLiveAntigravityUsage,
+  readAntigravityCredentials,
+} from "@/lib/providers/antigravity-oauth";
+import { PERSONAL_EMAIL, isPersonalEmail } from "@/lib/personal-account";
 
 const OfficialQuotaBucketSchema = z.object({
   remaining_fraction: z.number().optional(),
@@ -50,6 +58,32 @@ const ModelConfigSchema = z.object({
     .optional(),
 });
 
+const QuotaSummaryBucketSchema = z.object({
+  bucketId: z.string().optional(),
+  displayName: z.string().optional(),
+  window: z.string().optional(),
+  resetTime: z.string().optional(),
+  description: z.string().optional(),
+  remainingFraction: z.number().optional(),
+  remaining: z
+    .object({
+      remainingFraction: z.number().optional(),
+    })
+    .optional(),
+});
+
+const RetrieveUserQuotaSummarySchema = z.object({
+  groups: z
+    .array(
+      z.object({
+        displayName: z.string().optional(),
+        description: z.string().optional(),
+        buckets: z.array(QuotaSummaryBucketSchema).optional(),
+      }),
+    )
+    .optional(),
+});
+
 const GetUserStatusSchema = z.object({
   userStatus: z
     .object({
@@ -79,7 +113,7 @@ const GetUserStatusSchema = z.object({
 });
 
 const ADAPTER_METHOD =
-  "Antigravity local GetUserStatus (language_server) + status-line quota JSON";
+  "Antigravity CLI Keychain OAuth retrieveUserQuotaSummary (IDE not required)";
 
 function settingsPath(): string {
   return path.join(homedir(), ".gemini", "antigravity-cli", "settings.json");
@@ -94,7 +128,11 @@ export class AntigravityProvider implements UsageProvider {
   name = "Antigravity";
 
   async isAvailable(): Promise<boolean> {
-    return Boolean(await which("agy"));
+    if (await which("agy")) {
+      return true;
+    }
+    const auth = await readAntigravityCredentials();
+    return auth.ok;
   }
 
   async detect(): Promise<DetectionStatus> {
@@ -106,31 +144,49 @@ export class AntigravityProvider implements UsageProvider {
       ? parseVersionLine(versionResult.stdout || versionResult.stderr)
       : undefined;
     const configured = await isCollectorConfigured();
+    const auth = await readAntigravityCredentials();
     const latest = getLatestUsage("antigravity");
+    const personalAuth =
+      auth.ok &&
+      (auth.credentials.email ? isPersonalEmail(auth.credentials.email) : true);
 
     return {
       provider: "antigravity",
-      installed: Boolean(executablePath),
+      installed: Boolean(executablePath) || auth.ok,
       executablePath,
       version,
+      authenticated: personalAuth,
       collectorConfigured: configured,
-      usageAvailable: Boolean(latest?.available),
+      usageAvailable: Boolean(latest?.available) || personalAuth,
       adapterMethod: ADAPTER_METHOD,
       notes: [
-        "Prefers local language_server GetUserStatus when Antigravity is running",
+        personalAuth
+          ? "Antigravity CLI Keychain tokens found — Refresh uses Cloud Code quota APIs without the IDE"
+          : `Sign in with \`agy\` as ${PERSONAL_EMAIL}. The Antigravity IDE does not need to stay open.`,
         configured
-          ? "Status-line collector configured"
+          ? "Status-line collector configured (optional backup)"
           : "Optional status-line collector can be configured from Settings",
       ],
-      lastError: latest?.error,
+      lastError: latest?.error ?? (auth.ok ? undefined : auth.error),
     };
   }
 
   async getUsage(): Promise<ProviderUsage> {
-    const live = await this.tryLiveUserStatus();
-    if (live?.available) {
+    const cached = getLatestUsage("antigravity");
+    if (cached?.available && cached.source === "official-api") {
+      return cached;
+    }
+
+    const live = await this.fromOAuth();
+    if (live.available) {
       saveLatestUsage(live);
       return live;
+    }
+
+    const local = await this.tryLiveUserStatus();
+    if (local?.available) {
+      saveLatestUsage(local);
+      return local;
     }
 
     const fromIngest = this.fromIngest();
@@ -138,42 +194,62 @@ export class AntigravityProvider implements UsageProvider {
       return fromIngest;
     }
 
-    const cached = getLatestUsage("antigravity");
-    if (cached) {
+    if (cached?.available) {
       return cached;
     }
 
-    return live ?? unavailable("Antigravity usage unavailable. Open Antigravity or configure the status-line collector.");
+    return live.available
+      ? live
+      : unavailable(
+          live.error ??
+            `Antigravity usage unavailable. Run \`agy\` once as ${PERSONAL_EMAIL} — the IDE does not need to stay open.`,
+        );
   }
 
   async refresh(): Promise<ProviderUsage> {
-    const live = await this.tryLiveUserStatus();
-    const fromIngest = this.fromIngest();
-
-    if (live?.available && fromIngest?.available) {
-      return mergeUsages(live, fromIngest);
-    }
-    if (live?.available) {
+    const live = await this.fromOAuth();
+    if (live.available) {
+      saveLatestUsage(live);
       return live;
     }
+
+    const local = await this.tryLiveUserStatus();
+    if (local?.available) {
+      saveLatestUsage(local);
+      return local;
+    }
+
+    const fromIngest = this.fromIngest();
     if (fromIngest?.available) {
+      saveLatestUsage(fromIngest);
+      if (live.needsReauth === true) {
+        return withAuthReauthNeeded(fromIngest);
+      }
       return {
         ...fromIngest,
         lastUpdated: isoNow(),
         error:
           fromIngest.error ??
-          "Live Antigravity language_server unavailable; showing latest statusline ingest.",
+          `${live.error ?? "Live Antigravity OAuth unavailable."} Showing status-line ingest instead.`,
       };
     }
-    if (live) {
-      return live;
-    }
 
-    return withAuthReauthNeeded(
-      unavailable(
-        "Could not reach Antigravity language_server GetUserStatus and no status-line data is available.",
-      ),
-    );
+    const unavailableUsage =
+      live.needsReauth === true
+        ? live
+        : isLikelyAuthFailure(live.error)
+          ? withAuthReauthNeeded(
+              unavailable(
+                live.error ??
+                  `Antigravity CLI login required (${PERSONAL_EMAIL}). The IDE does not need to stay open.`,
+              ),
+            )
+          : unavailable(
+              live.error ??
+                `Could not read Antigravity quota. Run \`agy\` once as ${PERSONAL_EMAIL}.`,
+            );
+    saveLatestUsage(unavailableUsage);
+    return unavailableUsage;
   }
 
   async ingestRaw(raw: unknown): Promise<ProviderUsage> {
@@ -184,6 +260,17 @@ export class AntigravityProvider implements UsageProvider {
     const merged = mergeUsages(live, usage);
     saveLatestUsage(merged);
     return merged;
+  }
+
+  private async fromOAuth(): Promise<ProviderUsage> {
+    const result = await loadLiveAntigravityUsage();
+    if (!result.ok) {
+      const usage = unavailable(result.error);
+      return result.unauthorized === true
+        ? withAuthReauthNeeded(usage)
+        : usage;
+    }
+    return normalizeRetrieveUserQuotaSummary(result.summary, result.plan);
   }
 
   private fromIngest(): ProviderUsage | undefined {
@@ -269,6 +356,63 @@ export function normalizeAntigravityStatusline(raw: unknown): ProviderUsage {
   return {
     ...base,
     plan: parsed.data.plan_tier ?? parsed.data.planTier,
+    limits: sortAntigravityLimits(limits),
+    available: true,
+  };
+}
+
+export function normalizeRetrieveUserQuotaSummary(
+  raw: unknown,
+  plan?: string,
+): ProviderUsage {
+  const parsed = RetrieveUserQuotaSummarySchema.safeParse(raw);
+  const base = {
+    provider: "antigravity" as const,
+    displayName: "Antigravity",
+    lastUpdated: isoNow(),
+    source: "official-api" as const,
+    adapterMethod: ADAPTER_METHOD,
+    plan,
+  };
+
+  if (!parsed.success || !parsed.data.groups || parsed.data.groups.length === 0) {
+    return {
+      ...base,
+      limits: [],
+      available: false,
+      error: "Antigravity quota summary failed validation.",
+    };
+  }
+
+  const limits: UsageLimit[] = [];
+  for (const group of parsed.data.groups) {
+    for (const bucket of group.buckets ?? []) {
+      const id = bucket.bucketId;
+      const remainingFraction =
+        bucket.remainingFraction ?? bucket.remaining?.remainingFraction;
+      if (!id || typeof remainingFraction !== "number") {
+        continue;
+      }
+      limits.push(
+        officialBucketToLimit(id, {
+          remainingFraction,
+          resetTime: bucket.resetTime,
+        }),
+      );
+    }
+  }
+
+  if (limits.length === 0) {
+    return {
+      ...base,
+      limits: [],
+      available: false,
+      error: "Antigravity quota summary had no remaining-fraction buckets.",
+    };
+  }
+
+  return {
+    ...base,
     limits: sortAntigravityLimits(limits),
     available: true,
   };
@@ -433,8 +577,8 @@ function prettyQuotaKey(key: string): string {
   const map: Record<string, string> = {
     "gemini-5h": "Gemini 5 hour",
     "gemini-weekly": "Gemini weekly",
-    "3p-5h": "3P 5 hour",
-    "3p-weekly": "3P weekly",
+    "3p-5h": "Claude + GPT 5 hour",
+    "3p-weekly": "Claude + GPT weekly",
   };
   return map[key] ?? key;
 }
