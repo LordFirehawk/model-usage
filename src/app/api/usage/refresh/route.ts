@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { getAllLatestUsage } from "@/lib/db/repository";
+import { refreshZenFreeModels } from "@/lib/opencode-zen";
 import {
   buildDashboardPayload,
   refreshAllProviders,
   refreshProvider,
 } from "@/lib/providers";
-import { getAllLatestUsage } from "@/lib/db/repository";
 import { ProviderIdSchema } from "@/lib/types";
 import "@/lib/db/client";
 
@@ -32,7 +33,10 @@ export async function POST(request: Request): Promise<NextResponse> {
   const options = { force: body.force === true };
 
   if (body.provider) {
-    const usage = await refreshProvider(body.provider, options);
+    const [usage] = await Promise.all([
+      refreshProvider(body.provider, options),
+      refreshZenFreeModels(options).catch(() => undefined),
+    ]);
     // Always return the full dashboard snapshot so every card stays current.
     const payload = buildDashboardPayload(getAllLatestUsage());
     return NextResponse.json({ usage, ...payload });

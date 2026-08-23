@@ -1,4 +1,5 @@
 import { and, desc, eq, gte } from "drizzle-orm";
+import { resolveRemainingPercent, resolveUsedPercent } from "@/lib/capacity/score";
 import { getDb, getSqlite } from "@/lib/db/client";
 import {
   ingestEvents,
@@ -6,11 +7,16 @@ import {
   providerLatest,
   providers,
   usageSnapshots,
+  zenFreeModelLatest,
+  zenFreeModelSnapshots,
 } from "@/lib/db/schema";
+import {
+  ZenFreeModelSnapshotSchema,
+  type ZenFreeModelSnapshot,
+} from "@/lib/opencode-zen/types";
+import { isoNow } from "@/lib/process";
 import type { ProviderId, ProviderUsage, UsageLimit } from "@/lib/types";
 import { ProviderUsageSchema } from "@/lib/types";
-import { resolveRemainingPercent, resolveUsedPercent } from "@/lib/capacity/score";
-import { isoNow } from "@/lib/process";
 
 const SNAPSHOT_DEDUP_EPSILON = 0.5;
 
@@ -275,6 +281,66 @@ export function clearIngestEvents(provider: ProviderId): void {
 
 export function getLatestIngest(provider: ProviderId): unknown | undefined {
   return getLatestIngestMeta(provider)?.payload;
+}
+
+export function saveZenFreeModelSnapshot(snapshot: ZenFreeModelSnapshot): void {
+  getDb()
+    .insert(zenFreeModelSnapshots)
+    .values({
+      recordedAt: snapshot.recordedAt,
+      recordedAtUtc: snapshot.recordedAtUtc,
+      timeZone: snapshot.timeZone,
+      available: snapshot.available,
+      payloadJson: JSON.stringify(snapshot),
+    })
+    .run();
+
+  getDb()
+    .insert(zenFreeModelLatest)
+    .values({
+      id: 1,
+      payloadJson: JSON.stringify(snapshot),
+      updatedAt: snapshot.recordedAt,
+    })
+    .onConflictDoUpdate({
+      target: zenFreeModelLatest.id,
+      set: {
+        payloadJson: JSON.stringify(snapshot),
+        updatedAt: snapshot.recordedAt,
+      },
+    })
+    .run();
+}
+
+export function getLatestZenFreeModels(): ZenFreeModelSnapshot | undefined {
+  const row = getDb()
+    .select()
+    .from(zenFreeModelLatest)
+    .where(eq(zenFreeModelLatest.id, 1))
+    .get();
+  if (!row) {
+    return undefined;
+  }
+  const parsed = ZenFreeModelSnapshotSchema.safeParse(JSON.parse(row.payloadJson));
+  return parsed.success ? parsed.data : undefined;
+}
+
+export function getZenFreeModelHistory(sinceIso: string): ZenFreeModelSnapshot[] {
+  const rows = getDb()
+    .select()
+    .from(zenFreeModelSnapshots)
+    .where(gte(zenFreeModelSnapshots.recordedAtUtc, sinceIso))
+    .orderBy(desc(zenFreeModelSnapshots.recordedAtUtc))
+    .all();
+
+  const snapshots: ZenFreeModelSnapshot[] = [];
+  for (const row of rows) {
+    const parsed = ZenFreeModelSnapshotSchema.safeParse(JSON.parse(row.payloadJson));
+    if (parsed.success) {
+      snapshots.push(parsed.data);
+    }
+  }
+  return snapshots;
 }
 
 export function getLatestIngestMeta(

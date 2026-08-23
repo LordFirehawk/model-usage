@@ -40,3 +40,11 @@ Recorded against the CLIs available on this machine while building the MVP.
 - **Method (v1):** Manual monthly allowance tracking
 - **Reason:** No reliable official personal subscription usage endpoint wired for MVP
 - **Marked as:** `Manual`
+
+## OpenCode Zen free models
+
+- **Not a usage provider.** Catalog snapshot only; no user API key.
+- **Sources:** [Zen docs pricing / free-model notes](https://opencode.ai/docs/zen/) and `GET https://opencode.ai/zen/v1/models`
+- **Filter:** a model is free only when the pricing table Input column is `Free`. Leftover API ids (for example `deepseek-v4-flash-free` after the promo ended) are excluded.
+- **Dates:** stored only when published. “Limited time” is unpublished / unknown end.
+- **Stamp:** timezone-aware `Africa/Johannesburg` on each refresh. Persisted in SQLite for `/history`.

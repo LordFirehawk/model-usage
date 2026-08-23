@@ -86,6 +86,24 @@ function migrate(sqlite: Database.Database): void {
       received_at TEXT NOT NULL,
       payload_json TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS zen_free_model_snapshots (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      recorded_at TEXT NOT NULL,
+      recorded_at_utc TEXT NOT NULL,
+      time_zone TEXT NOT NULL,
+      available INTEGER NOT NULL,
+      payload_json TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_zen_free_model_snapshots_recorded_at
+      ON zen_free_model_snapshots(recorded_at_utc);
+
+    CREATE TABLE IF NOT EXISTS zen_free_model_latest (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      payload_json TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
   `);
 
   migrateManualCursor(sqlite);

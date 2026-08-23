@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { getHistory } from "@/lib/db/repository";
-import { ProviderIdSchema } from "@/lib/types";
 import { z } from "zod";
+import { getHistory, getZenFreeModelHistory } from "@/lib/db/repository";
+import { ProviderIdSchema } from "@/lib/types";
 import "@/lib/db/client";
 
 export const runtime = "nodejs";
@@ -31,5 +31,11 @@ export async function GET(request: Request): Promise<NextResponse> {
         : 30 * 24 * 60 * 60_000;
   const sinceIso = new Date(now - ms).toISOString();
   const rows = getHistory(parsed.data.provider, sinceIso);
-  return NextResponse.json({ range: parsed.data.range, sinceIso, rows });
+  const zenFreeModels = getZenFreeModelHistory(sinceIso);
+  return NextResponse.json({
+    range: parsed.data.range,
+    sinceIso,
+    rows,
+    zenFreeModels,
+  });
 }

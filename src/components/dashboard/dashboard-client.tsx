@@ -1,24 +1,27 @@
 "use client";
 
-import { useCallback, useEffect, useState, useEffectEvent } from "react";
+import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   CapacityRankingCard,
   ProviderCard,
 } from "@/components/dashboard/provider-card";
+import { ZenFreeModelsSection } from "@/components/dashboard/zen-free-models-section";
 import {
   DASHBOARD_PROVIDER_ORDER,
   mergeProviderUsage,
   placeholderUsage,
 } from "@/lib/dashboard/merge-usage";
-import type { CapacityRanking, ProviderId, ProviderUsage } from "@/lib/types";
 import type { ProviderModelStats } from "@/lib/model-stats/types";
+import type { ZenFreeModelSnapshot } from "@/lib/opencode-zen/types";
+import type { CapacityRanking, ProviderId, ProviderUsage } from "@/lib/types";
 import { RefreshCw } from "lucide-react";
 
 interface DashboardPayload {
   usages: ProviderUsage[];
   ranking: CapacityRanking[];
   refreshedAt: string;
+  zenFreeModels?: ZenFreeModelSnapshot;
 }
 
 export function DashboardClient(): React.JSX.Element {
@@ -110,7 +113,11 @@ export function DashboardClient(): React.JSX.Element {
         };
         const usage = json.usage;
         if (usage !== undefined) {
-          setData((prev) => mergeProviderUsage(prev, usage));
+          setData((prev) =>
+            mergeProviderUsage(prev, usage, {
+              zenFreeModels: json.zenFreeModels,
+            }),
+          );
           setError(null);
           return;
         }
@@ -118,6 +125,7 @@ export function DashboardClient(): React.JSX.Element {
           usages: json.usages,
           ranking: json.ranking,
           refreshedAt: json.refreshedAt,
+          zenFreeModels: json.zenFreeModels,
         });
       } catch {
         // Leave cached card data in place so one network failure cannot blank siblings.
@@ -250,6 +258,8 @@ export function DashboardClient(): React.JSX.Element {
           />
         ))}
       </div>
+
+      <ZenFreeModelsSection snapshot={data?.zenFreeModels} />
 
       <CapacityRankingCard ranking={data?.ranking ?? []} />
     </div>

@@ -1,0 +1,15 @@
+{
+  "object": "list",
+  "data": [
+    { "id": "big-pickle", "object": "model", "created": 1787491933, "owned_by": "opencode" },
+    { "id": "x-preview-f-free", "object": "model", "created": 1787491933, "owned_by": "opencode" },
+    { "id": "mimo-v2.5-free", "object": "model", "created": 1787491933, "owned_by": "opencode" },
+    { "id": "hy3-free", "object": "model", "created": 1787491933, "owned_by": "opencode" },
+    { "id": "deepseek-v4-flash", "object": "model", "created": 1787491933, "owned_by": "opencode" },
+    { "id": "deepseek-v4-flash-free", "object": "model", "created": 1787491933, "owned_by": "opencode" },
+    { "id": "laguna-s-2.1-free", "object": "model", "created": 1787491933, "owned_by": "opencode" },
+    { "id": "gpt-5-nano", "object": "model", "created": 1787491933, "owned_by": "opencode" },
+    { "id": "dated-promo-free", "object": "model", "created": 1787491933, "owned_by": "opencode" },
+    { "id": "windowed-promo-free", "object": "model", "created": 1787491933, "owned_by": "opencode" }
+  ]
+}

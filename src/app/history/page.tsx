@@ -9,14 +9,16 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { formatZenStamp } from "@/lib/opencode-zen/stamp";
+import type { ZenFreeModelSnapshot } from "@/lib/opencode-zen/types";
 import {
+  Legend,
   Line,
   LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
-  Legend,
 } from "recharts";
 
 interface HistoryRow {
@@ -31,14 +33,19 @@ interface HistoryRow {
 export default function HistoryPage(): React.JSX.Element {
   const [range, setRange] = useState<"24h" | "7d" | "30d">("7d");
   const [rows, setRows] = useState<HistoryRow[]>([]);
+  const [zenSnapshots, setZenSnapshots] = useState<ZenFreeModelSnapshot[]>([]);
 
   useEffect(() => {
     void (async () => {
       const response = await fetch(`/api/history?range=${range}&provider=all`, {
         cache: "no-store",
       });
-      const json = (await response.json()) as { rows: HistoryRow[] };
+      const json = (await response.json()) as {
+        rows: HistoryRow[];
+        zenFreeModels?: ZenFreeModelSnapshot[];
+      };
       setRows(json.rows ?? []);
+      setZenSnapshots(json.zenFreeModels ?? []);
     })();
   }, [range]);
 
@@ -72,7 +79,7 @@ export default function HistoryPage(): React.JSX.Element {
             History
           </h2>
           <p className="text-sm text-muted-foreground">
-            Remaining quota snapshots stored locally in SQLite.
+            Remaining quota and OpenCode Zen free-model snapshots stored locally in SQLite.
           </p>
         </div>
         <Tabs value={range} onValueChange={(value) => setRange(value as typeof range)}>
@@ -115,6 +122,59 @@ export default function HistoryPage(): React.JSX.Element {
                 ))}
               </LineChart>
             </ResponsiveContainer>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card className="border-border/70 bg-card/80">
+        <CardHeader>
+          <CardTitle>OpenCode Zen free models</CardTitle>
+          <CardDescription>
+            What was free at each refresh ({zenSnapshots.length} snapshots in
+            selected range)
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {zenSnapshots.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No Zen catalog snapshots yet. Refresh the dashboard to store the
+              current free set.
+            </p>
+          ) : (
+            zenSnapshots.map((snapshot) => (
+              <div
+                key={`${snapshot.recordedAtUtc}-${snapshot.recordedAt}`}
+                className="rounded-md border border-border/60 px-3 py-2"
+              >
+                <p className="text-sm font-medium">
+                  {formatZenStamp(snapshot.recordedAt, snapshot.timeZone)}
+                </p>
+                {snapshot.error ? (
+                  <p className="mt-1 text-xs text-amber-200">{snapshot.error}</p>
+                ) : null}
+                {snapshot.models.length === 0 && !snapshot.error ? (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    No free models in this snapshot.
+                  </p>
+                ) : (
+                  <ul className="mt-2 space-y-1 text-sm text-muted-foreground">
+                    {snapshot.models.map((model) => (
+                      <li key={model.id}>
+                        <span className="text-foreground">{model.displayName}</span>
+                        {" "}
+                        <span className="font-mono text-xs">{model.id}</span>
+                        {model.fromStatus === "published" && model.from
+                          ? ` · from ${model.from}`
+                          : ""}
+                        {model.toStatus === "published" && model.to
+                          ? ` · to ${model.to}`
+                          : ""}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ))
           )}
         </CardContent>
       </Card>
