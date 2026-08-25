@@ -233,7 +233,7 @@ export class ClaudeProvider implements UsageProvider {
     const fromIngest = this.fromIngestOnly();
     if (fromIngest?.available) {
       saveLatestUsage(fromIngest);
-      if (isLikelyAuthFailure(live.error)) {
+      if (executable && isLikelyAuthFailure(live.error)) {
         return withAuthReauthNeeded(fromIngest);
       }
       return {
@@ -244,14 +244,21 @@ export class ClaudeProvider implements UsageProvider {
       };
     }
 
-    const unavailableUsage = isLikelyAuthFailure(live.error)
-      ? withAuthReauthNeeded(
-          unavailable(live.error ?? "Claude auth required."),
-        )
-      : unavailable(
-          live.error ??
-            "Claude Code is installed, but usage is unavailable. Run `claude auth login`, then refresh.",
-        );
+    let unavailableUsage: ProviderUsage;
+    if (!executable && isLikelyAuthFailure(live.error)) {
+      unavailableUsage = unavailable(
+        "Claude Code is not configured on this machine. This card can remain unavailable, or install Claude Code and sign in to enable it.",
+      );
+    } else if (isLikelyAuthFailure(live.error)) {
+      unavailableUsage = withAuthReauthNeeded(
+        unavailable(live.error ?? "Claude auth required."),
+      );
+    } else {
+      unavailableUsage = unavailable(
+        live.error ??
+          "Claude Code is installed, but usage is unavailable. Run `claude auth login`, then refresh.",
+      );
+    }
     saveLatestUsage(unavailableUsage);
     return unavailableUsage;
   }

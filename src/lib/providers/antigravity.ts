@@ -207,6 +207,7 @@ export class AntigravityProvider implements UsageProvider {
   }
 
   async refresh(): Promise<ProviderUsage> {
+    const executable = await which("agy");
     const live = await this.fromOAuth();
     if (live.available) {
       saveLatestUsage(live);
@@ -222,7 +223,7 @@ export class AntigravityProvider implements UsageProvider {
     const fromIngest = this.fromIngest();
     if (fromIngest?.available) {
       saveLatestUsage(fromIngest);
-      if (live.needsReauth === true) {
+      if (executable && live.needsReauth === true) {
         return withAuthReauthNeeded(fromIngest);
       }
       return {
@@ -234,20 +235,29 @@ export class AntigravityProvider implements UsageProvider {
       };
     }
 
-    const unavailableUsage =
-      live.needsReauth === true
-        ? live
-        : isLikelyAuthFailure(live.error)
-          ? withAuthReauthNeeded(
-              unavailable(
-                live.error ??
-                  `Antigravity CLI login required (${PERSONAL_EMAIL}). The IDE does not need to stay open.`,
-              ),
-            )
-          : unavailable(
-              live.error ??
-                `Could not read Antigravity quota. Run \`agy\` once as ${PERSONAL_EMAIL}.`,
-            );
+    let unavailableUsage: ProviderUsage;
+    if (
+      !executable &&
+      (live.needsReauth === true || isLikelyAuthFailure(live.error))
+    ) {
+      unavailableUsage = unavailable(
+        "Antigravity is not configured on this machine. This card can remain unavailable, or install agy and sign in to enable it.",
+      );
+    } else if (live.needsReauth === true) {
+      unavailableUsage = live;
+    } else if (isLikelyAuthFailure(live.error)) {
+      unavailableUsage = withAuthReauthNeeded(
+        unavailable(
+          live.error ??
+            `Antigravity CLI login required (${PERSONAL_EMAIL}). The IDE does not need to stay open.`,
+        ),
+      );
+    } else {
+      unavailableUsage = unavailable(
+        live.error ??
+          `Could not read Antigravity quota. Run \`agy\` once as ${PERSONAL_EMAIL}.`,
+      );
+    }
     saveLatestUsage(unavailableUsage);
     return unavailableUsage;
   }

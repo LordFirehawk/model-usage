@@ -13,12 +13,34 @@ All usage data stays on this machine. The app binds to `127.0.0.1` and is not in
 
 ## Running
 
+Use Node.js 22 or newer. If you use `nvm`, the repository includes an
+`.nvmrc`:
+
 ```bash
-npm install
+nvm install
+nvm use
+```
+
+```bash
+npm ci
 npm run dev
 ```
 
 Open [http://127.0.0.1:3999](http://127.0.0.1:3999).
+
+Provider integrations are optional per machine. The dashboard still starts
+when Codex, Claude Code, Antigravity, Cursor, `pi`, their credentials, or their
+local history files are absent. Missing providers are shown as unavailable and
+do not prevent installed providers from refreshing. Install and sign in only to
+the providers you want to track on that machine.
+
+The Cursor team page is also optional. On a machine without the matching
+Cursor IDE work profile it shows an unavailable message and does not affect the
+main dashboard.
+
+Each machine creates its own `data/usage.sqlite`. Copy that file separately
+only if you also want to transfer existing history; otherwise the new machine
+starts with an empty local history.
 
 Production-style local start:
 
