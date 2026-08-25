@@ -7,16 +7,40 @@ One local dashboard for monitoring AI coding subscription capacity across:
 - Google Antigravity
 - Cursor
 
+It also snapshots which [OpenCode Zen](https://opencode.ai/docs/zen/) models are free at each refresh. That catalog is not a usage provider and does not need an API key.
+
 All usage data stays on this machine. The app binds to `127.0.0.1` and is not intended for cloud deployment.
 
 ## Running
 
+Use Node.js 22 or newer. If you use `nvm`, the repository includes an
+`.nvmrc`:
+
 ```bash
-npm install
+nvm install
+nvm use
+```
+
+```bash
+npm ci
 npm run dev
 ```
 
 Open [http://127.0.0.1:3999](http://127.0.0.1:3999).
+
+Provider integrations are optional per machine. The dashboard still starts
+when Codex, Claude Code, Antigravity, Cursor, `pi`, their credentials, or their
+local history files are absent. Missing providers are shown as unavailable and
+do not prevent installed providers from refreshing. Install and sign in only to
+the providers you want to track on that machine.
+
+The Cursor team page is also optional. On a machine without the matching
+Cursor IDE work profile it shows an unavailable message and does not affect the
+main dashboard.
+
+Each machine creates its own `data/usage.sqlite`. Copy that file separately
+only if you also want to transfer existing history; otherwise the new machine
+starts with an empty local history.
 
 Production-style local start:
 
@@ -29,7 +53,7 @@ npm run start
 
 > All usage information stays on this machine.
 
-The app stores snapshots in local SQLite (`data/usage.sqlite`). It does not upload usage, use cloud databases, or send provider credentials to the browser.
+The app stores snapshots in local SQLite (`data/usage.sqlite`). It does not upload usage, use cloud databases, or send provider credentials to the browser. The public OpenCode Zen catalog is read without a user API key.
 
 ## Providers
 
@@ -106,6 +130,17 @@ npm run collector -- refresh antigravity
 
 No reliable official personal subscription endpoint was wired for the first version. Enter monthly allowance / used / reset date in Settings. Values are marked **Manual**.
 
+### OpenCode Zen free models
+
+This is a catalog snapshot, not token usage. On each dashboard refresh the app reads the public sources and stores which models were free at that exact time (stamped in `Africa/Johannesburg`):
+
+- Pricing / “The free models” notes: [https://opencode.ai/docs/zen/](https://opencode.ai/docs/zen/)
+- Model ids: `GET https://opencode.ai/zen/v1/models` (`id`, `object`, `created`, `owned_by` only — no pricing)
+
+A leftover API id is not treated as free if the docs/pricing table no longer list that promo (for example `deepseek-v4-flash-free` after it ended). From/to dates are stored only when the docs publish them. “Limited time” is stored as an unpublished / unknown end — the app does not invent dates.
+
+History (`/history`) keeps each refresh snapshot so you can see what was free when you last refreshed.
+
 ## Collector
 
 ```bash
@@ -113,6 +148,7 @@ npm run collector -- refresh codex
 npm run collector -- refresh claude
 npm run collector -- refresh antigravity
 npm run collector -- refresh cursor
+npm run collector -- refresh zen
 npm run collector -- ingest claude < fixtures/claude.json
 ```
 
@@ -130,7 +166,7 @@ Useful pages:
 
 - `/` dashboard
 - `/settings` detection + collector setup
-- `/history` SQLite snapshots
+- `/history` SQLite snapshots (quota remaining + Zen free-model catalogs)
 - `/debug` adapter diagnostics
 
 If Claude shows unavailable: open Claude Code after configuring the status-line collector so rate limits are emitted after the first API response.
@@ -153,6 +189,7 @@ Next.js (127.0.0.1)
         ├── Claude statusline ingest
         ├── Antigravity Cloud Code quota / statusline
         └── Cursor manual
+  └── OpenCode Zen free-model catalog (docs + public models list)
   └── SQLite snapshots
   └── Dashboard / History / Settings / Debug
 ```

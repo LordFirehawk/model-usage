@@ -1,21 +1,24 @@
-import { antigravityProvider } from "@/lib/providers/antigravity";
-import { claudeProvider } from "@/lib/providers/claude";
-import { codexProvider } from "@/lib/providers/codex";
-import { cursorProvider } from "@/lib/providers/cursor";
-import type { ProviderId, ProviderUsage, UsageProvider } from "@/lib/types";
-import {
-  getAllLatestUsage,
-  getLatestUsage,
-  getProviderRow,
-  saveLatestUsage,
-} from "@/lib/db/repository";
+import { rankProviders } from "@/lib/capacity/score";
 import {
   isFreshEnough,
   isProviderRateLimited,
 } from "@/lib/dashboard/refresh-policy";
-import { rankProviders } from "@/lib/capacity/score";
+import {
+  getAllLatestUsage,
+  getLatestUsage,
+  getLatestZenFreeModels,
+  getProviderRow,
+  saveLatestUsage,
+} from "@/lib/db/repository";
+import { refreshZenFreeModels } from "@/lib/opencode-zen";
+import type { ZenFreeModelSnapshot } from "@/lib/opencode-zen/types";
+import { antigravityProvider } from "@/lib/providers/antigravity";
+import { claudeProvider } from "@/lib/providers/claude";
+import { codexProvider } from "@/lib/providers/codex";
+import { cursorProvider } from "@/lib/providers/cursor";
 import { stampRefreshed } from "@/lib/providers/stamp";
 import { isoNow } from "@/lib/process";
+import type { ProviderId, ProviderUsage, UsageProvider } from "@/lib/types";
 
 export type RefreshOptions = {
   force?: boolean;
@@ -138,9 +141,10 @@ async function runProviderRefresh(id: ProviderId): Promise<ProviderUsage> {
 export async function refreshAllProviders(
   options?: RefreshOptions,
 ): Promise<ProviderUsage[]> {
-  const settled = await Promise.allSettled(
-    ORDERED_IDS.map((id) => refreshProvider(id, options)),
-  );
+  const [settled] = await Promise.all([
+    Promise.allSettled(ORDERED_IDS.map((id) => refreshProvider(id, options))),
+    refreshZenFreeModels(options).catch(() => undefined),
+  ]);
 
   const byId = new Map<ProviderId, ProviderUsage>();
   for (const [index, result] of settled.entries()) {
@@ -218,6 +222,7 @@ export function buildDashboardPayload(usages: ProviderUsage[]): {
   usages: ProviderUsage[];
   ranking: ReturnType<typeof rankProviders>;
   refreshedAt: string;
+  zenFreeModels?: ZenFreeModelSnapshot;
 } {
   const ordered = ORDERED_IDS.map((id) =>
     usages.find((item) => item.provider === id),
@@ -227,5 +232,6 @@ export function buildDashboardPayload(usages: ProviderUsage[]): {
     usages: ordered.length > 0 ? ordered : usages,
     ranking: rankProviders(ordered.length > 0 ? ordered : usages),
     refreshedAt: isoNow(),
+    zenFreeModels: getLatestZenFreeModels(),
   };
 }

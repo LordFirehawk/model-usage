@@ -1,8 +1,9 @@
 #!/usr/bin/env npx tsx
 import { readFileSync } from "node:fs";
+import { refreshZenFreeModels } from "../src/lib/opencode-zen";
+import { refreshProvider } from "../src/lib/providers";
 import { antigravityProvider } from "../src/lib/providers/antigravity";
 import { claudeProvider } from "../src/lib/providers/claude";
-import { refreshProvider } from "../src/lib/providers";
 import type { ProviderId } from "../src/lib/types";
 
 async function main(): Promise<void> {
@@ -31,6 +32,11 @@ async function main(): Promise<void> {
   }
 
   if (command === "refresh") {
+    if (target === "zen") {
+      const snapshot = await refreshZenFreeModels({ force: true });
+      console.log(JSON.stringify(snapshot, null, 2));
+      return;
+    }
     const provider = (target ?? "codex") as ProviderId;
     const usage = await refreshProvider(provider, { force: true });
     console.log(JSON.stringify(usage, null, 2));
@@ -50,6 +56,7 @@ Usage:
   npm run collector -- refresh claude
   npm run collector -- refresh antigravity
   npm run collector -- refresh cursor
+  npm run collector -- refresh zen
 `);
 }
 

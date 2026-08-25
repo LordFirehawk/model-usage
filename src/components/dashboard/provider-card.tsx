@@ -117,7 +117,7 @@ export function ProviderCard({
             </CardDescription>
           </div>
           <div className="flex items-center gap-1">
-            {onReauth ? (
+            {onReauth && usage.needsReauth ? (
               <Button
                 size="sm"
                 variant={usage.needsReauth ? "secondary" : "outline"}

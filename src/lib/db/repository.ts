@@ -1,4 +1,5 @@
 import { and, desc, eq, gte } from "drizzle-orm";
+import { resolveRemainingPercent, resolveUsedPercent } from "@/lib/capacity/score";
 import { getDb, getSqlite } from "@/lib/db/client";
 import {
   ingestEvents,
@@ -6,11 +7,16 @@ import {
   providerLatest,
   providers,
   usageSnapshots,
+  zenFreeModelLatest,
+  zenFreeModelSnapshots,
 } from "@/lib/db/schema";
+import {
+  ZenFreeModelSnapshotSchema,
+  type ZenFreeModelSnapshot,
+} from "@/lib/opencode-zen/types";
+import { isoNow } from "@/lib/process";
 import type { ProviderId, ProviderUsage, UsageLimit } from "@/lib/types";
 import { ProviderUsageSchema } from "@/lib/types";
-import { resolveRemainingPercent, resolveUsedPercent } from "@/lib/capacity/score";
-import { isoNow } from "@/lib/process";
 
 const SNAPSHOT_DEDUP_EPSILON = 0.5;
 
@@ -275,6 +281,79 @@ export function clearIngestEvents(provider: ProviderId): void {
 
 export function getLatestIngest(provider: ProviderId): unknown | undefined {
   return getLatestIngestMeta(provider)?.payload;
+}
+
+export function saveZenFreeModelSnapshot(snapshot: ZenFreeModelSnapshot): void {
+  const sqlite = getSqlite();
+  const payloadJson = JSON.stringify(snapshot);
+  const save = sqlite.transaction(() => {
+    sqlite
+      .prepare(`
+        INSERT INTO zen_free_model_snapshots (
+          recorded_at, recorded_at_utc, time_zone, available, payload_json
+        ) VALUES (?, ?, ?, ?, ?)
+      `)
+      .run(
+        snapshot.recordedAt,
+        snapshot.recordedAtUtc,
+        snapshot.timeZone,
+        snapshot.available ? 1 : 0,
+        payloadJson,
+      );
+
+    sqlite
+      .prepare(`
+        INSERT INTO zen_free_model_latest (
+          id, payload_json, updated_at, recorded_at_utc
+        ) VALUES (1, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          payload_json = excluded.payload_json,
+          updated_at = excluded.updated_at,
+          recorded_at_utc = excluded.recorded_at_utc
+        WHERE excluded.recorded_at_utc >= zen_free_model_latest.recorded_at_utc
+      `)
+      .run(payloadJson, snapshot.recordedAt, snapshot.recordedAtUtc);
+  });
+  save.immediate();
+}
+
+export function getLatestZenFreeModels(): ZenFreeModelSnapshot | undefined {
+  const row = getDb()
+    .select()
+    .from(zenFreeModelLatest)
+    .where(eq(zenFreeModelLatest.id, 1))
+    .get();
+  if (!row) {
+    return undefined;
+  }
+  return parseZenSnapshot(row.payloadJson);
+}
+
+export function getZenFreeModelHistory(sinceIso: string): ZenFreeModelSnapshot[] {
+  const rows = getDb()
+    .select()
+    .from(zenFreeModelSnapshots)
+    .where(gte(zenFreeModelSnapshots.recordedAtUtc, sinceIso))
+    .orderBy(desc(zenFreeModelSnapshots.recordedAtUtc))
+    .all();
+
+  const snapshots: ZenFreeModelSnapshot[] = [];
+  for (const row of rows) {
+    const snapshot = parseZenSnapshot(row.payloadJson);
+    if (snapshot) {
+      snapshots.push(snapshot);
+    }
+  }
+  return snapshots;
+}
+
+function parseZenSnapshot(payloadJson: string): ZenFreeModelSnapshot | undefined {
+  try {
+    const parsed = ZenFreeModelSnapshotSchema.safeParse(JSON.parse(payloadJson));
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function getLatestIngestMeta(

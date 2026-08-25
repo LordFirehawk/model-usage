@@ -65,15 +65,23 @@ export class CursorProvider implements UsageProvider {
   }
 
   async refresh(): Promise<ProviderUsage> {
+    const executablePath =
+      (await which("cursor-agent")) ??
+      (await which("agent")) ??
+      (await which("cursor"));
     const live = await usageFromPersonalLive({ refreshedAt: isoNow() });
     if (live.ok) {
       return live.usage;
     }
     const manual = usageFromManual({ refreshedAt: isoNow() });
     if (manual) {
-      return withAuthReauthNeeded(manual);
+      return executablePath ? withAuthReauthNeeded(manual) : manual;
     }
-    return withAuthReauthNeeded(unavailable());
+    return executablePath
+      ? withAuthReauthNeeded(unavailable())
+      : unavailable(
+          "Cursor CLI is not configured on this machine. This card can remain unavailable, or install Cursor CLI and sign in to enable it.",
+        );
   }
 
   setManual(input: ManualCursorInput): ProviderUsage {
@@ -310,7 +318,7 @@ function formatResetDescription(
   return raw;
 }
 
-function unavailable(): ProviderUsage {
+function unavailable(error?: string): ProviderUsage {
   return {
     provider: "cursor",
     displayName: "Cursor",
@@ -319,6 +327,7 @@ function unavailable(): ProviderUsage {
     lastUpdated: isoNow(),
     source: "local-cli",
     adapterMethod: ADAPTER_METHOD,
+    error,
   };
 }
 

@@ -1,4 +1,5 @@
 import { rankProviders } from "@/lib/capacity/score";
+import type { ZenFreeModelSnapshot } from "@/lib/opencode-zen/types";
 import type { CapacityRanking, ProviderId, ProviderUsage } from "@/lib/types";
 
 export const DASHBOARD_PROVIDER_ORDER: ProviderId[] = [
@@ -19,6 +20,7 @@ export type DashboardSnapshot = {
   usages: ProviderUsage[];
   ranking: CapacityRanking[];
   refreshedAt: string;
+  zenFreeModels?: ZenFreeModelSnapshot;
 };
 
 export function placeholderUsage(id: ProviderId): ProviderUsage {
@@ -37,6 +39,7 @@ export function placeholderUsage(id: ProviderId): ProviderUsage {
 export function mergeProviderUsage(
   prev: DashboardSnapshot | null,
   usage: ProviderUsage,
+  extras?: { zenFreeModels?: ZenFreeModelSnapshot },
 ): DashboardSnapshot {
   const usages = DASHBOARD_PROVIDER_ORDER.map(
     (id) =>
@@ -48,5 +51,6 @@ export function mergeProviderUsage(
     usages,
     ranking: rankProviders(usages),
     refreshedAt: usage.lastUpdated,
+    zenFreeModels: extras?.zenFreeModels ?? prev?.zenFreeModels,
   };
 }

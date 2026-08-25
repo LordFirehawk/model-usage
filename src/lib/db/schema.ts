@@ -55,3 +55,20 @@ export const ingestEvents = sqliteTable("ingest_events", {
   receivedAt: text("received_at").notNull(),
   payloadJson: text("payload_json").notNull(),
 });
+
+/** Dated catalog of OpenCode Zen models that were free at a refresh. */
+export const zenFreeModelSnapshots = sqliteTable("zen_free_model_snapshots", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  recordedAt: text("recorded_at").notNull(),
+  recordedAtUtc: text("recorded_at_utc").notNull(),
+  timeZone: text("time_zone").notNull(),
+  available: integer("available", { mode: "boolean" }).notNull(),
+  payloadJson: text("payload_json").notNull(),
+});
+
+export const zenFreeModelLatest = sqliteTable("zen_free_model_latest", {
+  id: integer("id").primaryKey().default(1),
+  payloadJson: text("payload_json").notNull(),
+  updatedAt: text("updated_at").notNull(),
+  recordedAtUtc: text("recorded_at_utc").notNull(),
+});
