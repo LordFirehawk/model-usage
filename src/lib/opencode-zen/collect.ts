@@ -3,12 +3,13 @@ import {
   getLatestZenFreeModels,
   saveZenFreeModelSnapshot,
 } from "@/lib/db/repository";
-import { resolveZenFreeModels } from "@/lib/opencode-zen/parse";
+import { parseZenDocs, resolveZenFreeModels } from "@/lib/opencode-zen/parse";
 import { stampInTimeZone } from "@/lib/opencode-zen/stamp";
 import {
   ZEN_DOCS_URL,
   ZEN_MODELS_URL,
   ZEN_SNAPSHOT_TIME_ZONE,
+  ZenModelsApiSchema,
   type ZenFreeModelSnapshot,
 } from "@/lib/opencode-zen/types";
 
@@ -31,19 +32,30 @@ export function buildZenFreeModelSnapshot(input: {
   const at = input.at ?? new Date();
   const timeZone = input.timeZone ?? ZEN_SNAPSHOT_TIME_ZONE;
   const recordedAt = stampInTimeZone(at, timeZone);
-  const models = input.error ? [] : resolveZenFreeModels(input);
+  const sourceError = input.error ?? validateZenSources(input.docs, input.modelsJson);
+  const models = sourceError ? [] : resolveZenFreeModels(input);
   return {
     recordedAt,
     recordedAtUtc: at.toISOString(),
     timeZone,
-    available: input.error === undefined,
+    available: sourceError === undefined,
     models,
     sources: {
       docsUrl: ZEN_DOCS_URL,
       modelsUrl: ZEN_MODELS_URL,
     },
-    ...(input.error ? { error: input.error } : {}),
+    ...(sourceError ? { error: sourceError } : {}),
   };
+}
+
+function validateZenSources(docs: string, modelsJson: unknown): string | undefined {
+  if (!ZenModelsApiSchema.safeParse(modelsJson).success) {
+    return "OpenCode Zen returned an invalid model catalog.";
+  }
+  if (parseZenDocs(docs).pricing.length === 0) {
+    return "OpenCode Zen pricing data could not be recognized.";
+  }
+  return undefined;
 }
 
 export async function collectZenFreeModels(

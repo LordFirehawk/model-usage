@@ -284,32 +284,37 @@ export function getLatestIngest(provider: ProviderId): unknown | undefined {
 }
 
 export function saveZenFreeModelSnapshot(snapshot: ZenFreeModelSnapshot): void {
-  getDb()
-    .insert(zenFreeModelSnapshots)
-    .values({
-      recordedAt: snapshot.recordedAt,
-      recordedAtUtc: snapshot.recordedAtUtc,
-      timeZone: snapshot.timeZone,
-      available: snapshot.available,
-      payloadJson: JSON.stringify(snapshot),
-    })
-    .run();
+  const sqlite = getSqlite();
+  const payloadJson = JSON.stringify(snapshot);
+  const save = sqlite.transaction(() => {
+    sqlite
+      .prepare(`
+        INSERT INTO zen_free_model_snapshots (
+          recorded_at, recorded_at_utc, time_zone, available, payload_json
+        ) VALUES (?, ?, ?, ?, ?)
+      `)
+      .run(
+        snapshot.recordedAt,
+        snapshot.recordedAtUtc,
+        snapshot.timeZone,
+        snapshot.available ? 1 : 0,
+        payloadJson,
+      );
 
-  getDb()
-    .insert(zenFreeModelLatest)
-    .values({
-      id: 1,
-      payloadJson: JSON.stringify(snapshot),
-      updatedAt: snapshot.recordedAt,
-    })
-    .onConflictDoUpdate({
-      target: zenFreeModelLatest.id,
-      set: {
-        payloadJson: JSON.stringify(snapshot),
-        updatedAt: snapshot.recordedAt,
-      },
-    })
-    .run();
+    sqlite
+      .prepare(`
+        INSERT INTO zen_free_model_latest (
+          id, payload_json, updated_at, recorded_at_utc
+        ) VALUES (1, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          payload_json = excluded.payload_json,
+          updated_at = excluded.updated_at,
+          recorded_at_utc = excluded.recorded_at_utc
+        WHERE excluded.recorded_at_utc >= zen_free_model_latest.recorded_at_utc
+      `)
+      .run(payloadJson, snapshot.recordedAt, snapshot.recordedAtUtc);
+  });
+  save.immediate();
 }
 
 export function getLatestZenFreeModels(): ZenFreeModelSnapshot | undefined {
@@ -321,8 +326,7 @@ export function getLatestZenFreeModels(): ZenFreeModelSnapshot | undefined {
   if (!row) {
     return undefined;
   }
-  const parsed = ZenFreeModelSnapshotSchema.safeParse(JSON.parse(row.payloadJson));
-  return parsed.success ? parsed.data : undefined;
+  return parseZenSnapshot(row.payloadJson);
 }
 
 export function getZenFreeModelHistory(sinceIso: string): ZenFreeModelSnapshot[] {
@@ -335,12 +339,21 @@ export function getZenFreeModelHistory(sinceIso: string): ZenFreeModelSnapshot[]
 
   const snapshots: ZenFreeModelSnapshot[] = [];
   for (const row of rows) {
-    const parsed = ZenFreeModelSnapshotSchema.safeParse(JSON.parse(row.payloadJson));
-    if (parsed.success) {
-      snapshots.push(parsed.data);
+    const snapshot = parseZenSnapshot(row.payloadJson);
+    if (snapshot) {
+      snapshots.push(snapshot);
     }
   }
   return snapshots;
+}
+
+function parseZenSnapshot(payloadJson: string): ZenFreeModelSnapshot | undefined {
+  try {
+    const parsed = ZenFreeModelSnapshotSchema.safeParse(JSON.parse(payloadJson));
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function getLatestIngestMeta(

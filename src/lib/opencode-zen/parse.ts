@@ -1,5 +1,6 @@
 import {
   ZenModelsApiSchema,
+  type ModelIdStatus,
   type ZenCatalogEntry,
   type ZenDocsParse,
   type ZenFreeModel,
@@ -75,8 +76,8 @@ export function resolveZenFreeModels(input: {
       continue;
     }
     const displayName = stripQualifier(row.displayName);
-    const id = resolveModelId(displayName, docs.catalog, apiIds);
-    const key = `${normalizeName(displayName)}::${id}`;
+    const resolved = resolveModelId(displayName, docs.catalog, apiIds);
+    const key = `${normalizeName(displayName)}::${resolved.id}`;
     if (seen.has(key)) {
       continue;
     }
@@ -86,7 +87,8 @@ export function resolveZenFreeModels(input: {
     const from = note?.from;
     const to = note?.to;
     models.push({
-      id,
+      id: resolved.id,
+      idStatus: resolved.status,
       displayName,
       fromStatus: from ? "published" : "unpublished",
       toStatus: to ? "published" : "unpublished",
@@ -103,23 +105,23 @@ export function resolveModelId(
   displayName: string,
   catalog: ZenCatalogEntry[],
   apiIds: string[],
-): string {
+): { id: string; status: ModelIdStatus } {
   const target = normalizeName(displayName);
   const catalogHit = catalog.find(
     (entry) => normalizeName(entry.displayName) === target,
   );
   if (catalogHit) {
-    return catalogHit.id;
+    return { id: catalogHit.id, status: "verified" };
   }
 
   const apiSet = new Set(apiIds);
   const candidates = slugCandidates(displayName);
   for (const candidate of candidates) {
     if (apiSet.has(candidate)) {
-      return candidate;
+      return { id: candidate, status: "verified" };
     }
   }
-  return candidates[0] ?? slugify(displayName);
+  return { id: candidates[0] ?? slugify(displayName), status: "guessed" };
 }
 
 function catalogFromTable(table: ParsedTable): ZenCatalogEntry[] {
@@ -220,7 +222,9 @@ function extractPublishedDate(
   verbs: string[],
 ): string | undefined {
   const verb = verbs.join("|");
-  const match = text.match(new RegExp(`(?:${verb})\\s+${PUBLISHED_DATE_PATTERN.source}`, "i"));
+  const match = text.match(
+    new RegExp(`\\b(?:${verb})\\s+${PUBLISHED_DATE_PATTERN.source}`, "i"),
+  );
   if (!match) {
     return undefined;
   }
@@ -268,10 +272,7 @@ function monthNumber(name: string): number {
 
 function matchNote(displayName: string, notes: ZenFreeNote[]): ZenFreeNote | undefined {
   const target = normalizeName(displayName);
-  return notes.find((note) => {
-    const name = normalizeName(note.displayName);
-    return name === target || name.startsWith(target) || target.startsWith(name);
-  });
+  return notes.find((note) => normalizeName(note.displayName) === target);
 }
 
 function parseMarkdownTables(text: string): ParsedTable[] {

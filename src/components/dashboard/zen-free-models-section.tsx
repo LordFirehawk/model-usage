@@ -48,7 +48,10 @@ export function ZenFreeModelsSection({
         {snapshot && snapshot.models.length > 0 ? (
           <div className="space-y-2">
             {snapshot.models.map((model) => (
-              <ZenFreeModelRow key={model.id} model={model} />
+              <ZenFreeModelRow
+                key={`${model.id}-${model.displayName}`}
+                model={model}
+              />
             ))}
           </div>
         ) : null}
@@ -65,6 +68,9 @@ function ZenFreeModelRow({ model }: { model: ZenFreeModel }): React.JSX.Element 
         <p className="font-mono text-xs text-muted-foreground">{model.id}</p>
       </div>
       <div className="mt-1.5 flex flex-wrap gap-2 text-xs text-muted-foreground">
+        {model.idStatus === "guessed" ? (
+          <Badge variant="outline">ID unverified</Badge>
+        ) : null}
         {model.fromStatus === "published" && model.from ? (
           <Badge variant="outline">From {model.from}</Badge>
         ) : null}

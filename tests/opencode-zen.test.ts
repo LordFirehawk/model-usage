@@ -3,11 +3,13 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   buildZenFreeModelSnapshot,
+  formatZenStamp,
   normalizePublishedDate,
   parseZenDocs,
   parseZenModelsCatalog,
   resolveZenFreeModels,
   stampInTimeZone,
+  type ZenFreeModel,
 } from "../src/lib/opencode-zen";
 
 const docs = readFileSync(
@@ -143,6 +145,21 @@ describe("stampInTimeZone", () => {
   });
 });
 
+describe("formatZenStamp", () => {
+  it("formats without combining dateStyle with component options", () => {
+    const formatted = formatZenStamp(
+      "2026-08-23T15:32:00+02:00",
+      "Africa/Johannesburg",
+    );
+    expect(formatted).toContain("2026");
+    expect(formatted).toMatch(/GMT|UTC|SAST/);
+  });
+
+  it("returns the raw stamp when it is not a parseable date", () => {
+    expect(formatZenStamp("not-a-date", "Africa/Johannesburg")).toBe("not-a-date");
+  });
+});
+
 describe("buildZenFreeModelSnapshot", () => {
   it("records a timezone-aware refresh stamp and the resolved free set", () => {
     const snapshot = buildZenFreeModelSnapshot({
@@ -162,5 +179,132 @@ describe("buildZenFreeModelSnapshot", () => {
       "x-preview-f-free",
       "windowed-promo-free",
     ]);
+  });
+
+  it("marks unrecognized pricing content unavailable", () => {
+    const snapshot = buildZenFreeModelSnapshot({
+      docs: "<html><body>Access denied</body></html>",
+      modelsJson,
+    });
+    expect(snapshot).toMatchObject({
+      available: false,
+      models: [],
+      error: "OpenCode Zen pricing data could not be recognized.",
+    });
+  });
+
+  it("marks an invalid model catalog unavailable", () => {
+    const snapshot = buildZenFreeModelSnapshot({
+      docs,
+      modelsJson: { error: "temporary upstream failure" },
+    });
+    expect(snapshot).toMatchObject({
+      available: false,
+      models: [],
+      error: "OpenCode Zen returned an invalid model catalog.",
+    });
+  });
+});
+
+describe("date verb boundaries", () => {
+  const docsFor = (bullet: string): string =>
+    [
+      "# Zen",
+      "",
+      "## Pricing",
+      "",
+      "| Model | Input | Output |",
+      "| ----- | ----- | ------ |",
+      "| Test Model | Free | Free |",
+      "",
+      "The free models:",
+      "",
+      `- ${bullet}`,
+    ].join("\n");
+
+  const resolve = (docs: string): ZenFreeModel[] =>
+    resolveZenFreeModels({
+      docs,
+      modelsJson: {
+        object: "list",
+        data: [{ id: "test-model", object: "model", created: 1 }],
+      },
+    });
+
+  it("does not fabricate end dates from verbs embedded in words", () => {
+    const models = resolve(docsFor("Test Model is free into September 18, 2026."));
+    expect(models[0]?.to).toBeUndefined();
+    expect(models[0]?.toStatus).toBe("unpublished");
+  });
+
+  it("still reads real end dates after the boundary fix", () => {
+    const models = resolve(docsFor("Test Model is free until September 18, 2026."));
+    expect(models[0]?.to).toBe("2026-09-18");
+    expect(models[0]?.toStatus).toBe("published");
+  });
+});
+
+describe("model id resolution status", () => {
+  const docsForMystery = [
+    "# Zen",
+    "",
+    "## Pricing",
+    "",
+    "| Model | Input | Output |",
+    "| ----- | ----- | ------ |",
+    "| Mystery Model | Free | Free |",
+  ].join("\n");
+
+  it("marks ids as guessed when neither catalog nor API list confirms them", () => {
+    const models = resolveZenFreeModels({
+      docs: docsForMystery,
+      modelsJson: { object: "list", data: [] },
+    });
+    expect(models[0]).toMatchObject({ id: "mystery-model", idStatus: "guessed" });
+  });
+
+  it("marks ids as verified when the API list contains them", () => {
+    const models = resolveZenFreeModels({
+      docs: docsForMystery,
+      modelsJson: {
+        object: "list",
+        data: [{ id: "mystery-model", object: "model", created: 1 }],
+      },
+    });
+    expect(models[0]).toMatchObject({ id: "mystery-model", idStatus: "verified" });
+  });
+
+  it("marks catalog-backed ids as verified", () => {
+    const byId = new Map(
+      resolveZenFreeModels({ docs, modelsJson }).map((model) => [model.id, model]),
+    );
+    expect(byId.get("big-pickle")?.idStatus).toBe("verified");
+  });
+});
+
+describe("free-model note matching", () => {
+  it("does not attach a longer model's dates to a prefix model", () => {
+    const source = [
+      "# Zen",
+      "",
+      "| Model | Input | Output |",
+      "| ----- | ----- | ------ |",
+      "| GPT 5 | Free | Free |",
+      "| GPT 5 Nano | Free | Free |",
+      "",
+      "The free models:",
+      "",
+      "- GPT 5 Nano is free until September 18, 2026.",
+    ].join("\n");
+    const resolved = resolveZenFreeModels({
+      docs: source,
+      modelsJson: {
+        data: [{ id: "gpt-5" }, { id: "gpt-5-nano" }],
+      },
+    });
+    expect(resolved.find((model) => model.id === "gpt-5")?.to).toBeUndefined();
+    expect(resolved.find((model) => model.id === "gpt-5-nano")?.to).toBe(
+      "2026-09-18",
+    );
   });
 });

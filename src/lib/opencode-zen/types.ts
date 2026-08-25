@@ -7,8 +7,13 @@ export const ZEN_SNAPSHOT_TIME_ZONE = "Africa/Johannesburg";
 export const DatePublishStatusSchema = z.enum(["published", "unpublished"]);
 export type DatePublishStatus = z.infer<typeof DatePublishStatusSchema>;
 
+export const ModelIdStatusSchema = z.enum(["verified", "guessed"]);
+export type ModelIdStatus = z.infer<typeof ModelIdStatusSchema>;
+
 export const ZenFreeModelSchema = z.object({
   id: z.string(),
+  /** "guessed" when neither the docs catalog nor the API list confirmed the id. */
+  idStatus: ModelIdStatusSchema.optional(),
   displayName: z.string(),
   /** Calendar date (YYYY-MM-DD) only when the docs published a start. */
   from: z.string().optional(),

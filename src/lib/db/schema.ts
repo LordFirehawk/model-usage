@@ -70,4 +70,5 @@ export const zenFreeModelLatest = sqliteTable("zen_free_model_latest", {
   id: integer("id").primaryKey().default(1),
   payloadJson: text("payload_json").notNull(),
   updatedAt: text("updated_at").notNull(),
+  recordedAtUtc: text("recorded_at_utc").notNull(),
 });

@@ -102,11 +102,13 @@ function migrate(sqlite: Database.Database): void {
     CREATE TABLE IF NOT EXISTS zen_free_model_latest (
       id INTEGER PRIMARY KEY CHECK (id = 1),
       payload_json TEXT NOT NULL,
-      updated_at TEXT NOT NULL
+      updated_at TEXT NOT NULL,
+      recorded_at_utc TEXT NOT NULL
     );
   `);
 
   migrateManualCursor(sqlite);
+  migrateZenFreeModelLatest(sqlite);
 
   const seed = sqlite.prepare(`
     INSERT OR IGNORE INTO providers (id, name, enabled, integration_type, adapter_method)
@@ -116,6 +118,47 @@ function migrate(sqlite: Database.Database): void {
   seed.run("claude", "Claude Code", "statusline", "Claude Code status-line JSON");
   seed.run("antigravity", "Antigravity", "local-cli", "Cloud Code retrieveUserQuotaSummary");
   seed.run("cursor", "Cursor", "manual", "Manual tracking");
+}
+
+function migrateZenFreeModelLatest(sqlite: Database.Database): void {
+  const columns = tableColumns(sqlite, "zen_free_model_latest");
+  if (columns.size > 0 && !columns.has("recorded_at_utc")) {
+    sqlite.exec(
+      "ALTER TABLE zen_free_model_latest ADD COLUMN recorded_at_utc TEXT",
+    );
+  }
+
+  const rows = sqlite
+    .prepare(`
+      SELECT id, payload_json, updated_at
+      FROM zen_free_model_latest
+      WHERE recorded_at_utc IS NULL
+    `)
+    .all() as Array<{ id: number; payload_json: string; updated_at: string }>;
+  const update = sqlite.prepare(`
+    UPDATE zen_free_model_latest
+    SET recorded_at_utc = ?
+    WHERE id = ?
+  `);
+  for (const row of rows) {
+    let recordedAtUtc: string | undefined;
+    try {
+      const payload = JSON.parse(row.payload_json) as { recordedAtUtc?: unknown };
+      if (typeof payload.recordedAtUtc === "string") {
+        recordedAtUtc = payload.recordedAtUtc;
+      }
+    } catch {
+      // Fall back to the legacy updated_at value below.
+    }
+    const updatedAtMs = Date.parse(row.updated_at);
+    update.run(
+      recordedAtUtc ??
+        (Number.isFinite(updatedAtMs)
+          ? new Date(updatedAtMs).toISOString()
+          : row.updated_at),
+      row.id,
+    );
+  }
 }
 
 function tableColumns(sqlite: Database.Database, table: string): Set<string> {

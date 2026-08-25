@@ -36,17 +36,28 @@ export default function HistoryPage(): React.JSX.Element {
   const [zenSnapshots, setZenSnapshots] = useState<ZenFreeModelSnapshot[]>([]);
 
   useEffect(() => {
+    const controller = new AbortController();
     void (async () => {
-      const response = await fetch(`/api/history?range=${range}&provider=all`, {
-        cache: "no-store",
-      });
-      const json = (await response.json()) as {
-        rows: HistoryRow[];
-        zenFreeModels?: ZenFreeModelSnapshot[];
-      };
-      setRows(json.rows ?? []);
-      setZenSnapshots(json.zenFreeModels ?? []);
+      try {
+        const response = await fetch(`/api/history?range=${range}&provider=all`, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!response.ok) {
+          return;
+        }
+        const json = (await response.json()) as {
+          rows: HistoryRow[];
+          zenFreeModels?: ZenFreeModelSnapshot[];
+        };
+        setRows(json.rows ?? []);
+        setZenSnapshots(json.zenFreeModels ?? []);
+      } catch {
+        // Keep the last successful range visible. Aborts are expected when the
+        // user changes ranges quickly; other failures can be retried by changing it.
+      }
     })();
+    return () => controller.abort();
   }, [range]);
 
   const chartData = useMemo(() => {
@@ -156,23 +167,25 @@ export default function HistoryPage(): React.JSX.Element {
                   <p className="mt-1 text-xs text-muted-foreground">
                     No free models in this snapshot.
                   </p>
-                ) : (
+                ) : snapshot.models.length > 0 ? (
                   <ul className="mt-2 space-y-1 text-sm text-muted-foreground">
                     {snapshot.models.map((model) => (
-                      <li key={model.id}>
+                      <li key={`${model.id}-${model.displayName}`}>
                         <span className="text-foreground">{model.displayName}</span>
                         {" "}
                         <span className="font-mono text-xs">{model.id}</span>
+                        {model.idStatus === "guessed" ? " · id unverified" : ""}
                         {model.fromStatus === "published" && model.from
                           ? ` · from ${model.from}`
                           : ""}
                         {model.toStatus === "published" && model.to
                           ? ` · to ${model.to}`
                           : ""}
+                        {model.note ? ` · ${model.note}` : ""}
                       </li>
                     ))}
                   </ul>
-                )}
+                ) : null}
               </div>
             ))
           )}
