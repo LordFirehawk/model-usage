@@ -1,5 +1,8 @@
 using System.Windows;
 using System.Windows.Media;
+using MediaColor = System.Windows.Media.Color;
+using MediaColorConverter = System.Windows.Media.ColorConverter;
+using WpfPoint = System.Windows.Point;
 
 namespace ModelUsage.WindowsClient;
 
@@ -29,7 +32,7 @@ public sealed class RainbowProgress : FrameworkElement
 
         var radius = height / 2;
         drawingContext.DrawRoundedRectangle(
-            new SolidColorBrush(Color.FromArgb(31, 255, 255, 255)),
+            new SolidColorBrush(MediaColor.FromArgb(31, 255, 255, 255)),
             null,
             new Rect(0, 0, width, height),
             radius,
@@ -42,8 +45,8 @@ public sealed class RainbowProgress : FrameworkElement
         var gradient = new LinearGradientBrush
         {
             MappingMode = BrushMappingMode.Absolute,
-            StartPoint = new Point(0, 0),
-            EndPoint = new Point(width, 0),
+            StartPoint = new WpfPoint(0, 0),
+            EndPoint = new WpfPoint(width, 0),
         };
         AddStop(gradient, "#ef4444", 0.00);
         AddStop(gradient, "#ef4444", 0.18);
@@ -70,5 +73,5 @@ public sealed class RainbowProgress : FrameworkElement
 
     private static void AddStop(GradientBrush brush, string color, double offset) =>
         brush.GradientStops.Add(new GradientStop(
-            (Color)ColorConverter.ConvertFromString(color), offset));
+            (MediaColor)MediaColorConverter.ConvertFromString(color), offset));
 }
