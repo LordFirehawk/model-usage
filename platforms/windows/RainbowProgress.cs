@@ -17,7 +17,7 @@ public sealed class RainbowProgress : FrameworkElement
         set => SetValue(ValueProperty, value);
     }
 
-    protected override Size MeasureOverride(Size availableSize) =>
+    protected override System.Windows.Size MeasureOverride(System.Windows.Size availableSize) =>
         new(double.IsInfinity(availableSize.Width) ? 300 : availableSize.Width, 8);
 
     protected override void OnRender(DrawingContext drawingContext)
