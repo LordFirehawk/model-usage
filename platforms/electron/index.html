@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" />
+  <title>Model Usage</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="panel">
+    <header>
+      <div class="brand">
+        <span class="brand-icon">◉</span>
+        <div><h1>Model Usage</h1><p id="headline">Connecting…</p></div>
+      </div>
+      <div class="actions">
+        <button id="refresh" title="Refresh providers">↻</button>
+        <button id="open" title="Open full dashboard">↗</button>
+      </div>
+    </header>
+
+    <nav class="tabs" aria-label="Panel section">
+      <button class="selected" data-tab="usage">✓ Usage</button>
+      <button data-tab="best">△ Best</button>
+      <button data-tab="free">◇ Free</button>
+    </nav>
+
+    <section id="error" class="error hidden"></section>
+    <section id="usage" class="tab-panel"></section>
+    <section id="best" class="tab-panel hidden"></section>
+    <section id="free" class="tab-panel hidden"></section>
+
+    <footer>
+      <button id="dashboard">Full dashboard</button>
+      <button id="history">History</button>
+    </footer>
+  </main>
+  <script src="renderer.js"></script>
+</body>
+</html>

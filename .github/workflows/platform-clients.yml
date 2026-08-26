@@ -1,0 +1,68 @@
+name: Platform clients
+
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npx tsc --noEmit
+      - run: npm run build
+
+  electron:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: platforms/electron
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: platforms/electron/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm audit --audit-level=high
+      - run: npm run check
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "8.0.x"
+      - run: dotnet build platforms/windows/ModelUsage.Windows.csproj -c Release
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: swift build --package-path platforms/macos -c release
+
+  linux-shells:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Validate Ubuntu extension
+        run: |
+          node --check platforms/ubuntu-gnome/model-usage@lordfirehawk/extension.js
+          python -m json.tool platforms/ubuntu-gnome/model-usage@lordfirehawk/metadata.json >/dev/null
+          bash -n platforms/ubuntu-gnome/install.sh platforms/ubuntu-gnome/uninstall.sh
+      - name: Validate Omarchy package
+        run: |
+          python -m json.tool platforms/omarchy/plugin/manifest.json >/dev/null
+          bash -n platforms/omarchy/install.sh platforms/omarchy/uninstall.sh

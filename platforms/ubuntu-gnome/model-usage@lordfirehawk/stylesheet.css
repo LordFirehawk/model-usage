@@ -1,0 +1,53 @@
+.model-usage-panel {
+  min-width: 390px;
+}
+
+.model-usage-panel-header {
+  font-weight: 700;
+  font-size: 1.05em;
+  padding: 4px 2px 8px;
+}
+
+.model-usage-provider {
+  spacing: 7px;
+  padding: 9px 4px;
+}
+
+.model-usage-provider-title {
+  font-weight: 700;
+}
+
+.model-usage-connected {
+  color: #34d399;
+  font-size: 0.85em;
+  font-weight: 700;
+}
+
+.model-usage-unavailable {
+  color: #fb7185;
+  font-size: 0.85em;
+  font-weight: 700;
+}
+
+.model-usage-limit-row {
+  spacing: 4px;
+}
+
+.model-usage-value {
+  color: #38bdf8;
+  font-weight: 700;
+}
+
+.model-usage-reset,
+.model-usage-meta {
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 0.82em;
+}
+
+.model-usage-error {
+  color: #fbbf24;
+}
+
+.model-usage-rainbow {
+  height: 8px;
+}

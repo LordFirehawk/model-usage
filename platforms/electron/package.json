@@ -1,0 +1,39 @@
+{
+  "name": "model-usage-electron",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Cross-platform Model Usage tray fallback",
+  "main": "main.js",
+  "scripts": {
+    "dev": "electron .",
+    "check": "node --check main.js && node --check preload.js && node --check renderer.js",
+    "dist": "electron-builder"
+  },
+  "devDependencies": {
+    "electron": "^44.0.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.lordfirehawk.modelusage.electron",
+    "productName": "Model Usage",
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer.js",
+      "index.html",
+      "styles.css"
+    ],
+    "linux": {
+      "target": ["AppImage", "deb"],
+      "category": "Utility"
+    },
+    "win": {
+      "target": ["nsis"]
+    },
+    "mac": {
+      "target": ["dmg", "zip"],
+      "category": "public.app-category.utilities",
+      "identity": null
+    }
+  }
+}
