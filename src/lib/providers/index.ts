@@ -1,7 +1,7 @@
 import { rankProviders } from "@/lib/capacity/score";
 import {
-  isFreshEnough,
   isProviderRateLimited,
+  shouldRefreshProvider,
 } from "@/lib/dashboard/refresh-policy";
 import {
   getAllLatestUsage,
@@ -22,6 +22,7 @@ import type { ProviderId, ProviderUsage, UsageProvider } from "@/lib/types";
 
 export type RefreshOptions = {
   force?: boolean;
+  refreshZen?: boolean;
 };
 
 const providers: Record<ProviderId, UsageProvider> = {
@@ -65,14 +66,9 @@ export async function refreshProvider(
 ): Promise<ProviderUsage> {
   const force = options?.force === true;
 
-  if (!force) {
-    const latest = getLatestUsage(id);
-    if (isProviderRateLimited(id) && latest !== undefined) {
-      return latest;
-    }
-    if (isFreshEnough(latest) && latest !== undefined) {
-      return latest;
-    }
+  const latest = getLatestUsage(id);
+  if (latest !== undefined && !shouldRefreshProvider(id, latest, force)) {
+    return latest;
   }
 
   const existing = inflightRefresh.get(id);
@@ -141,9 +137,13 @@ async function runProviderRefresh(id: ProviderId): Promise<ProviderUsage> {
 export async function refreshAllProviders(
   options?: RefreshOptions,
 ): Promise<ProviderUsage[]> {
+  const zenRefresh =
+    options?.refreshZen === false
+      ? Promise.resolve()
+      : refreshZenFreeModels(options).catch(() => undefined);
   const [settled] = await Promise.all([
     Promise.allSettled(ORDERED_IDS.map((id) => refreshProvider(id, options))),
-    refreshZenFreeModels(options).catch(() => undefined),
+    zenRefresh,
   ]);
 
   const byId = new Map<ProviderId, ProviderUsage>();

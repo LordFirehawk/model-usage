@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "lordfirehawk.model-usage",
+  "name": "Model Usage",
+  "version": "0.2.0",
+  "author": "Lord Firehawk",
+  "description": "A compact Omarchy bar panel backed by the versioned Model Usage tray API",
+  "license": "MIT",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Model Usage",
+    "description": "Colorful remaining-capacity bars for local AI providers",
+    "category": "Productivity",
+    "allowMultiple": false,
+    "defaultSection": "center"
+  }
+}

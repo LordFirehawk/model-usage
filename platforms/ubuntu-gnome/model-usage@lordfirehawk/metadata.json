@@ -1,0 +1,8 @@
+{
+  "uuid": "model-usage@lordfirehawk",
+  "name": "Model Usage",
+  "description": "Five-hour AI capacity and rainbow provider limits in the GNOME top bar",
+  "version": 1,
+  "shell-version": ["45", "46", "47", "48", "49"],
+  "url": "https://github.com/LordFirehawk/model-usage"
+}

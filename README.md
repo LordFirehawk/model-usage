@@ -173,12 +173,30 @@ If Claude shows unavailable: open Claude Code after configuring the status-line 
 
 If Antigravity shows unavailable: run `agy` once and complete Google sign-in. The IDE does not need to stay open.
 
+## Native menu-bar and tray clients
+
+The repository includes native clients backed by the versioned `GET /api/tray` loopback contract:
+
+| Platform | Client |
+|---|---|
+| Omarchy | [Quickshell bar panel](platforms/omarchy/README.md) |
+| Ubuntu GNOME | [GNOME top-bar extension](platforms/ubuntu-gnome/README.md) |
+| Windows | [WPF/Win32 system-tray client](platforms/windows/README.md) |
+| macOS | [SwiftUI/AppKit menu-bar client](platforms/macos/README.md) |
+| Cross-platform | [Electron fallback](platforms/electron/README.md) |
+
+Each client shows the selected machine provider's **five-hour** capacity. Codex uses its `primary` window and Claude uses `five_hour`; weekly values remain panel details and do not drive the bar/tray percentage. Capacity bars use the same fixed red → orange → yellow → green → blue scale on every platform.
+
+See [Native menu-bar and tray clients](docs/TRAY_CLIENTS.md) for the API contract, preference resolution, installation model, and signing notes.
+
 ## Development
 
 ```bash
 npm test
 npm run lint
 ```
+
+Platform clients are built independently in CI on Ubuntu, Windows, and macOS. The Electron fallback has its own lockfile under `platforms/electron`.
 
 ## Architecture notes
 
@@ -192,6 +210,12 @@ Next.js (127.0.0.1)
   └── OpenCode Zen free-model catalog (docs + public models list)
   └── SQLite snapshots
   └── Dashboard / History / Settings / Debug
+  └── Versioned /api/tray contract
+        ├── Omarchy QML
+        ├── Ubuntu GNOME Shell
+        ├── Windows WPF/Win32
+        ├── macOS SwiftUI/AppKit
+        └── Electron fallback
 ```
 
 Integration decisions are recorded in each adapter’s `adapterMethod` string and shown on the Debug page.
