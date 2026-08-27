@@ -51,10 +51,14 @@ public partial class App : System.Windows.Application
     private void UpdateTray(TrayPayload payload)
     {
         if (_trayIcon is null) return;
-        var percent = payload.SelectedWindow?.RemainingPercent;
+        var window = payload.SelectedWindow;
+        var percent = window?.RemainingPercent;
+        var resetSuffix = string.IsNullOrWhiteSpace(window?.ResetDescription)
+            ? ""
+            : $" · resets in {window?.ResetDescription}";
         _trayIcon.Text = percent is null
             ? $"Model Usage — {payload.SelectedProviderName} unavailable"
-            : $"{payload.SelectedProviderName} — {percent:0}% five-hour remaining";
+            : $"{payload.SelectedProviderName} — {percent:0}% five-hour remaining{resetSuffix}";
 
         var previous = _dynamicIcon;
         _dynamicIcon = CreatePercentIcon(percent);

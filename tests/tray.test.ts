@@ -29,7 +29,12 @@ function usage(
 describe("tray payload", () => {
   it("uses Codex primary rather than the lower weekly quota", () => {
     const codex = usage("codex", [
-      { id: "primary", name: "5 hour", remainingPercent: 89 },
+      {
+        id: "primary",
+        name: "5 hour",
+        remainingPercent: 89,
+        resetDescription: "4h 44m",
+      },
       { id: "secondary", name: "Weekly", remainingPercent: 21 },
     ]);
     const payload = buildTrayPayload(
@@ -49,6 +54,7 @@ describe("tray payload", () => {
     );
 
     expect(payload.selectedWindow?.remainingPercent).toBe(89);
+    expect(payload.selectedWindow?.resetDescription).toBe("4h 44m");
     expect(payload.quotaWindow).toBe("five-hour");
     expect(TrayPayloadSchema.parse(payload)).toEqual(payload);
   });

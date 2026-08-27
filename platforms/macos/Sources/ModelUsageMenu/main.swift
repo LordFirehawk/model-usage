@@ -138,9 +138,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         store.onPayload = { [weak self] payload in
             guard let button = self?.statusItem.button else { return }
-            button.title = payload?.selectedWindow.map { "\(Int($0.remainingPercent.rounded()))%" } ?? "n/a"
+            button.title = payload?.selectedWindow.map {
+                "\(Int($0.remainingPercent.rounded()))%\(resetSuffix($0))"
+            } ?? "n/a"
             button.toolTip = payload?.selectedWindow.map {
-                "\(payload?.selectedProviderName ?? "Model Usage") — \(Int($0.remainingPercent.rounded()))% five-hour remaining"
+                "\(payload?.selectedProviderName ?? "Model Usage") — \(Int($0.remainingPercent.rounded()))% five-hour remaining\(resetSuffix($0, prefix: " · resets in "))"
             } ?? "Model Usage unavailable"
         }
         store.start()
@@ -220,7 +222,7 @@ struct ContentView: View {
     private var headline: String {
         guard let payload = store.payload else { return store.error ?? "Local five-hour capacity" }
         guard let window = payload.selectedWindow else { return "\(payload.selectedProviderName) unavailable" }
-        return "\(payload.selectedProviderName) · \(Int(window.remainingPercent.rounded()))% five-hour remaining"
+        return "\(payload.selectedProviderName) · \(Int(window.remainingPercent.rounded()))% five-hour remaining\(resetSuffix(window, prefix: " · resets in "))"
     }
 }
 
@@ -322,6 +324,11 @@ struct FreeModelsView: View {
             }
         }
     }
+}
+
+private func resetSuffix(_ window: TrayWindow, prefix: String = " · ") -> String {
+    guard let reset = window.resetDescription, !reset.isEmpty else { return "" }
+    return "\(prefix)\(reset)"
 }
 
 struct RainbowBar: View {

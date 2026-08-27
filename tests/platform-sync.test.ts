@@ -10,6 +10,7 @@ const clients = [
       "interval: 30 * 1000",
       "onTriggered: root.refreshUsage()",
       "fetchProcess.running || refreshProcess.running",
+      "barResetDescription",
     ],
   },
   {
@@ -19,6 +20,7 @@ const clients = [
       "const SYNC_SECONDS = 30;",
       "this.refresh(true);",
       "if (this._refreshing)",
+      "selected?.resetDescription",
     ],
   },
   {
@@ -26,11 +28,13 @@ const clients = [
     paths: [
       "platforms/windows/App.xaml.cs",
       "platforms/windows/MainWindow.xaml.cs",
+      "platforms/windows/Models.cs",
     ],
     required: [
       "TimeSpan.FromSeconds(30)",
       "LoadUsageAsync(live: true)",
       "if (_loading) return;",
+      "ResetDescription",
     ],
   },
   {
@@ -40,14 +44,16 @@ const clients = [
       "withTimeInterval: 30",
       "load(live: true)",
       "guard !loading else { return }",
+      "resetSuffix",
     ],
   },
   {
     name: "Electron",
-    paths: ["platforms/electron/main.js"],
+    paths: ["platforms/electron/main.js", "platforms/electron/renderer.js"],
     required: [
       "setInterval(() => refresh(true), 30_000)",
       "if (refreshInFlight) return refreshInFlight;",
+      "resetDescription",
     ],
   },
 ] as const;

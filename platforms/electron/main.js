@@ -93,13 +93,19 @@ async function performRefresh(live) {
 }
 
 function updateTray(payload) {
-  const percent = payload?.selectedWindow?.remainingPercent ?? null;
+  const window = payload?.selectedWindow;
+  const percent = window?.remainingPercent ?? null;
+  const resetSuffix = window?.resetDescription ? ` · ${window.resetDescription}` : "";
+  const resetTooltip = window?.resetDescription
+    ? ` · resets in ${window.resetDescription}`
+    : "";
   tray?.setImage(percentIcon(percent));
-  if (process.platform === "darwin") tray?.setTitle(percent === null ? "n/a" : `${Math.round(percent)}%`);
+  if (process.platform === "darwin")
+    tray?.setTitle(percent === null ? "n/a" : `${Math.round(percent)}%${resetSuffix}`);
   tray?.setToolTip(
     percent === null
       ? "Model Usage unavailable"
-      : `${payload.selectedProviderName} — ${Math.round(percent)}% five-hour remaining`,
+      : `${payload.selectedProviderName} — ${Math.round(percent)}% five-hour remaining${resetTooltip}`,
   );
 }
 

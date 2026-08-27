@@ -1,6 +1,6 @@
 # Omarchy bar client
 
-Native Quickshell panel for Model Usage. It displays the selected machine provider's five-hour capacity in the bar and opens the full rainbow usage, ranking, and free-model panel.
+Native Quickshell panel for Model Usage. It displays the selected machine provider's five-hour capacity and reset countdown in the bar, then opens the full rainbow usage, ranking, and free-model panel.
 
 ## Install
 

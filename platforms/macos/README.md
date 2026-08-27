@@ -1,6 +1,6 @@
 # macOS menu-bar client
 
-Native SwiftUI/AppKit client using `NSStatusItem` and `NSPopover`. The menu bar shows the selected provider's five-hour percentage; clicking it opens Usage, Best, and Free tabs with fixed-scale rainbow bars. It live-syncs providers on startup and every 30 seconds, skipping overlapping syncs.
+Native SwiftUI/AppKit client using `NSStatusItem` and `NSPopover`. The menu bar shows the selected provider's five-hour percentage and reset countdown; clicking it opens Usage, Best, and Free tabs with fixed-scale rainbow bars. It live-syncs providers on startup and every 30 seconds, skipping overlapping syncs.
 
 ## Requirements
 

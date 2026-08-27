@@ -20,7 +20,10 @@ public sealed class TrayPayload
     [JsonIgnore]
     public string Headline => SelectedWindow is null
         ? $"{SelectedProviderName} · unavailable"
-        : $"{SelectedProviderName} · {SelectedWindow.RemainingPercent:0}% five-hour";
+        : $"{SelectedProviderName} · {SelectedWindow.RemainingPercent:0}% five-hour"
+          + (string.IsNullOrWhiteSpace(SelectedWindow.ResetDescription)
+              ? ""
+              : $" · resets in {SelectedWindow.ResetDescription}");
 
     [JsonIgnore]
     public string RefreshedLabel => DateTimeOffset.TryParse(RefreshedAt, out var value)

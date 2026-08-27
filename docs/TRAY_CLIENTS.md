@@ -75,7 +75,7 @@ Windows and macOS do not expose a universal system-wide coding-agent preference,
 
 All clients:
 
-- Show the selected provider's five-hour percentage at a glance
+- Show the selected provider's five-hour percentage and reset countdown at a glance
 - Live-sync providers on startup and every 30 seconds without overlapping requests
 - Offer an explicit live refresh
 - Render the rainbow against a fixed 0–100 scale (red → orange → yellow → green → blue)

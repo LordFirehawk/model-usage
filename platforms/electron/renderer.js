@@ -35,8 +35,11 @@ function render(next) {
   }
   errorBox.classList.add("hidden");
   const selected = next.selectedWindow;
+  const resetSuffix = selected?.resetDescription
+    ? ` · resets in ${selected.resetDescription}`
+    : "";
   headline.textContent = selected
-    ? `${next.selectedProviderName} · ${Math.round(selected.remainingPercent)}% five-hour remaining`
+    ? `${next.selectedProviderName} · ${Math.round(selected.remainingPercent)}% five-hour remaining${resetSuffix}`
     : `${next.selectedProviderName} unavailable`;
   usagePanel.innerHTML = next.providers.map(providerTemplate).join("");
   bestPanel.innerHTML = next.ranking.map((item, index) => rankingTemplate(item, index)).join("");

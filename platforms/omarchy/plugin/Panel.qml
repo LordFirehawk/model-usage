@@ -36,6 +36,9 @@ Panel {
   readonly property int barScore: payload.selectedWindow
     ? UsageModel.roundPercent(payload.selectedWindow.remainingPercent) : -1
   readonly property string barProviderName: payload.selectedProviderName || barProvider
+  readonly property string barResetDescription: payload.selectedWindow
+    && payload.selectedWindow.resetDescription
+    ? String(payload.selectedWindow.resetDescription) : ""
 
   function capacityColor(percent) {
     var p = Number(percent)
@@ -111,6 +114,7 @@ Panel {
     if (!serverOnline) return glyph + " —"
     if (barScore < 0) return glyph + " n/a"
     return glyph + " " + barScore + "%"
+      + (barResetDescription ? " · " + barResetDescription : "")
   }
 
   visible: true
@@ -206,6 +210,7 @@ Panel {
     tooltipText: root.serverOnline
       ? "Default agent: " + root.barProviderName + " · 5-hour capacity "
         + (root.barScore >= 0 ? root.barScore + "% remaining" : "unavailable")
+        + (root.barResetDescription ? " · resets in " + root.barResetDescription : "")
         + " · click for details"
       : "Model Usage is not reachable on 127.0.0.1:3999"
     onPressed: function(buttonCode) {

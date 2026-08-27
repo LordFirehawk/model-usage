@@ -130,11 +130,17 @@ class ModelUsageIndicator extends PanelMenu.Button {
 
   _render(payload) {
     const selected = payload.selectedWindow;
-    this._label.text = selected ? `${Math.round(selected.remainingPercent)}%` : "n/a";
+    const reset = selected?.resetDescription;
+    const resetSuffix = reset ? ` · ${reset}` : "";
+    this._label.text = selected
+      ? `${Math.round(selected.remainingPercent)}%${resetSuffix}`
+      : "n/a";
     this.menu.removeAll();
 
     const heading = new PopupMenu.PopupMenuItem(
-      `${payload.selectedProviderName} · ${selected ? `${Math.round(selected.remainingPercent)}% five-hour` : "unavailable"}`,
+      `${payload.selectedProviderName} · ${selected
+        ? `${Math.round(selected.remainingPercent)}% five-hour${reset ? ` · resets in ${reset}` : ""}`
+        : "unavailable"}`,
       { reactive: false },
     );
     heading.label.add_style_class_name("model-usage-panel-header");

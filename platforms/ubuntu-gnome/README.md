@@ -1,6 +1,6 @@
 # Ubuntu GNOME top-bar client
 
-A native GNOME Shell extension that adds the selected provider's five-hour percentage to the top bar. Clicking it opens provider cards with the same fixed-scale rainbow capacity bars as the web dashboard. It live-syncs providers on startup and every 30 seconds, skipping overlapping syncs.
+A native GNOME Shell extension that adds the selected provider's five-hour percentage and reset countdown to the top bar. Clicking it opens provider cards with the same fixed-scale rainbow capacity bars as the web dashboard. It live-syncs providers on startup and every 30 seconds, skipping overlapping syncs.
 
 ## Requirements
 

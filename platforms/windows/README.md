@@ -1,6 +1,6 @@
 # Windows system-tray client
 
-Native .NET 8 WPF/Win32 client. It paints the selected provider's five-hour percentage into the Windows notification-area icon and opens a borderless popup above the taskbar with fixed-scale rainbow bars.
+Native .NET 8 WPF/Win32 client. It paints the selected provider's five-hour percentage into the Windows notification-area icon and includes the reset countdown in tray/panel text. It opens a borderless popup above the taskbar with fixed-scale rainbow bars.
 
 ## Requirements
 
