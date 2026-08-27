@@ -17,13 +17,27 @@ const CURSOR_API = "https://api2.cursor.sh/aiserver.v1.DashboardService";
 export type CursorCliAuth = {
   accessToken: string;
   email: string;
-  source: "cursor-cli-keychain";
+  source: "cursor-cli-auth";
 };
 
+type CursorFileAuth = {
+  accessToken?: string;
+  refreshToken?: string;
+};
+
+function cursorConfigDirectory(): string {
+  const configured = process.env.XDG_CONFIG_HOME?.trim();
+  return configured ? configured : path.join(homedir(), ".config");
+}
+
 async function readKeychainSecret(service: string): Promise<string | undefined> {
+  if (process.platform !== "darwin") {
+    return undefined;
+  }
+
   try {
     const { stdout } = await execFileAsync(
-      "security",
+      "/usr/bin/security",
       ["find-generic-password", "-s", service, "-a", "cursor-user", "-w"],
       { timeout: 5_000 },
     );
@@ -34,23 +48,54 @@ async function readKeychainSecret(service: string): Promise<string | undefined> 
   }
 }
 
-async function readCliConfigEmail(): Promise<string | undefined> {
+function asToken(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim().length > 0
+    ? value.trim()
+    : undefined;
+}
+
+async function readCursorFileAuth(): Promise<CursorFileAuth> {
   try {
     const raw = await readFile(
-      path.join(homedir(), ".cursor", "cli-config.json"),
+      path.join(cursorConfigDirectory(), "cursor", "auth.json"),
       "utf8",
     );
-    const parsed = JSON.parse(raw) as {
-      authInfo?: { email?: unknown };
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    return {
+      accessToken: asToken(parsed.accessToken),
+      refreshToken: asToken(parsed.refreshToken),
     };
-    return normalizeEmail(
-      typeof parsed.authInfo?.email === "string"
-        ? parsed.authInfo.email
-        : undefined,
-    );
   } catch {
-    return undefined;
+    return {};
   }
+}
+
+async function readCliConfigEmail(): Promise<string | undefined> {
+  const paths = [
+    path.join(cursorConfigDirectory(), "cursor", "cli-config.json"),
+    path.join(homedir(), ".cursor", "cli-config.json"),
+  ];
+
+  for (const configPath of paths) {
+    try {
+      const raw = await readFile(configPath, "utf8");
+      const parsed = JSON.parse(raw) as {
+        authInfo?: { email?: unknown };
+      };
+      const email = normalizeEmail(
+        typeof parsed.authInfo?.email === "string"
+          ? parsed.authInfo.email
+          : undefined,
+      );
+      if (email) {
+        return email;
+      }
+    } catch {
+      // Try the next supported Cursor CLI config location.
+    }
+  }
+
+  return undefined;
 }
 
 function jwtLooksExpired(token: string, skewSeconds = 60): boolean {
@@ -142,15 +187,18 @@ export async function postCursorDashboardWithToken(
 
 /**
  * Personal Cursor CLI session (personal-account).
- * Tokens come from macOS Keychain services written by `cursor-agent login`.
+ * macOS stores tokens in Keychain; Linux stores them in Cursor's auth.json.
  */
 export async function resolveCursorCliAuth(): Promise<
   | { ok: true; auth: CursorCliAuth }
   | { ok: false; reason: string }
 > {
   const configEmail = await readCliConfigEmail();
-  let accessToken = await readKeychainSecret("cursor-access-token");
-  const refreshToken = await readKeychainSecret("cursor-refresh-token");
+  const fileAuth = await readCursorFileAuth();
+  let accessToken =
+    (await readKeychainSecret("cursor-access-token")) ?? fileAuth.accessToken;
+  const refreshToken =
+    (await readKeychainSecret("cursor-refresh-token")) ?? fileAuth.refreshToken;
 
   if (!accessToken && !refreshToken) {
     return {
@@ -213,7 +261,7 @@ export async function resolveCursorCliAuth(): Promise<
     auth: {
       accessToken,
       email,
-      source: "cursor-cli-keychain",
+      source: "cursor-cli-auth",
     },
   };
 }

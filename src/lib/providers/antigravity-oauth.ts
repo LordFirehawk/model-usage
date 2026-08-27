@@ -147,7 +147,7 @@ function credentialsFromPayload(payload: unknown): AntigravityAuthResult {
   };
 }
 
-async function readKeychainSecret(args: string[]): Promise<string | undefined> {
+async function readMacKeychainSecret(args: string[]): Promise<string | undefined> {
   try {
     const { stdout } = await execFileAsync("/usr/bin/security", args, {
       encoding: "utf8",
@@ -160,11 +160,48 @@ async function readKeychainSecret(args: string[]): Promise<string | undefined> {
   }
 }
 
+async function readLinuxSecret(service: string): Promise<string | undefined> {
+  try {
+    const { stdout } = await execFileAsync(
+      "/usr/bin/secret-tool",
+      ["lookup", "service", service],
+      { encoding: "utf8", timeout: 8_000 },
+    );
+    const raw = stdout.trim();
+    return raw.length > 0 ? raw : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function decodeCredentialsSecret(raw: string): AntigravityAuthResult {
+  try {
+    return credentialsFromPayload(decodeKeyringSecret(raw));
+  } catch {
+    return {
+      ok: false,
+      error: "Antigravity Secret Service credentials could not be decoded.",
+    };
+  }
+}
+
 async function readKeychainCredentials(): Promise<AntigravityAuthResult> {
+  if (process.platform === "linux") {
+    const raw = await readLinuxSecret(KEYCHAIN_SERVICE);
+    if (raw) {
+      return decodeCredentialsSecret(raw);
+    }
+    return {
+      ok: false,
+      error:
+        `Antigravity CLI is not signed in. Run \`agy\` once as ${PERSONAL_EMAIL} — the IDE does not need to stay open.`,
+    };
+  }
+
   if (process.platform !== "darwin") {
     return {
       ok: false,
-      error: "Antigravity Keychain login is only available on macOS.",
+      error: "Antigravity credential storage is unsupported on this platform.",
     };
   }
 
@@ -175,19 +212,15 @@ async function readKeychainCredentials(): Promise<AntigravityAuthResult> {
 
   const errors: string[] = [];
   for (const args of attempts) {
-    const raw = await readKeychainSecret(args);
+    const raw = await readMacKeychainSecret(args);
     if (!raw) {
       continue;
     }
-    try {
-      const parsed = credentialsFromPayload(decodeKeyringSecret(raw));
-      if (parsed.ok) {
-        return parsed;
-      }
-      errors.push(parsed.error);
-    } catch {
-      errors.push("Antigravity Keychain secret could not be decoded.");
+    const parsed = decodeCredentialsSecret(raw);
+    if (parsed.ok) {
+      return parsed;
     }
+    errors.push(parsed.error);
   }
 
   return {
