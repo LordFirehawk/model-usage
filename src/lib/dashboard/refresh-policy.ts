@@ -23,6 +23,22 @@ export function isFreshEnough(
   return age >= 0 && age < LIVE_REFRESH_TTL_MS;
 }
 
+/**
+ * Decide whether a provider refresh should run. Rate-limit cooldowns take
+ * precedence over force so automated polling cannot hammer a throttled API.
+ */
+export function shouldRefreshProvider(
+  id: ProviderId,
+  usage: ProviderUsage | undefined,
+  force = false,
+  nowMs = Date.now(),
+): boolean {
+  if (usage !== undefined && isProviderRateLimited(id, nowMs)) {
+    return false;
+  }
+  return force || !isFreshEnough(usage, nowMs);
+}
+
 export function parseRetryAfterMs(header: string | null): number | undefined {
   if (header === null || header.length === 0) {
     return undefined;

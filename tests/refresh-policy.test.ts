@@ -7,6 +7,7 @@ import {
   isProviderRateLimited,
   markProviderRateLimited,
   parseRetryAfterMs,
+  shouldRefreshProvider,
 } from "../src/lib/dashboard/refresh-policy";
 import type { ProviderUsage } from "../src/lib/types";
 
@@ -63,6 +64,16 @@ describe("rate-limit cooldown", () => {
       isProviderRateLimited("claude", now + RATE_LIMIT_COOLDOWN_MS),
     ).toBe(false);
     expect(LIVE_REFRESH_TTL_MS).toBe(3 * 60 * 1000);
+    clearProviderRateLimit("claude");
+  });
+
+  it("keeps cooldowns in force even for forced tray refreshes", () => {
+    clearProviderRateLimit("claude");
+    const now = Date.parse("2026-08-13T12:00:00.000Z");
+    markProviderRateLimited("claude", undefined, now);
+    expect(
+      shouldRefreshProvider("claude", snapshot("2026-08-13T11:00:00.000Z"), true, now + 1_000),
+    ).toBe(false);
     clearProviderRateLimit("claude");
   });
 });

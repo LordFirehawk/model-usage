@@ -9,7 +9,7 @@ GET http://127.0.0.1:3999/api/tray
 GET http://127.0.0.1:3999/api/tray?live=1
 ```
 
-The cached request is inexpensive and suitable for opening a panel. `live=1` refreshes providers and can take up to 90 seconds. Every platform client runs this live sync on startup and every 30 seconds; clients allow only one sync at a time, so a slow refresh skips overlapping timer ticks.
+The cached request is inexpensive and suitable for opening a panel. `live=1` refreshes providers and can take up to 90 seconds. Every platform client runs this live sync on startup and every 30 seconds; clients allow only one sync at a time, so a slow refresh skips overlapping timer ticks. Provider rate-limit cooldowns still take precedence over forced syncs, and tray syncs do not refetch the OpenCode Zen catalog on every tick.
 
 Headline fields:
 

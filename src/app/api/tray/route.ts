@@ -17,7 +17,7 @@ export async function GET(request: Request): Promise<NextResponse> {
   const url = new URL(request.url);
   const live = url.searchParams.get("live") === "1";
   const usages = live
-    ? await refreshAllProviders({ force: true })
+    ? await refreshAllProviders({ force: true, refreshZen: false })
     : getAllLatestUsage();
   const dashboard = buildDashboardPayload(usages);
   const preferences = readTrayPreferences();
