@@ -123,13 +123,16 @@ Panel {
     Qt.callLater(function() { keyCatcher.forceActiveFocus() })
   }
 
-  Component.onCompleted: loadUsage()
+  Component.onCompleted: refreshUsage()
 
+  // Keep the bar current without requiring the panel or refresh button.
+  // refreshUsage() rejects overlapping provider syncs.
   Timer {
-    interval: 3 * 60 * 1000
-    running: true
+    id: autoSyncTimer
+    interval: 30 * 1000
+    running: root.visible
     repeat: true
-    onTriggered: root.loadUsage()
+    onTriggered: root.refreshUsage()
   }
 
   Process {
@@ -182,7 +185,9 @@ Panel {
         barProvider: root.barProvider,
         barWindow: "5-hour",
         barScore: root.barScore,
-        refreshedAt: root.payload.refreshedAt || ""
+        refreshedAt: root.payload.refreshedAt || "",
+        autoSyncRunning: autoSyncTimer.running,
+        autoSyncIntervalMs: autoSyncTimer.interval
       })
     }
   }

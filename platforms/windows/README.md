@@ -24,7 +24,7 @@ The script publishes a self-contained executable to `%LOCALAPPDATA%\ModelUsage`,
 - Left-click percentage icon: toggle popup
 - Right-click: dashboard/quit menu
 - Refresh button: `GET /api/tray?live=1`
-- Automatic cached refresh: every three minutes
+- Automatic live provider sync: on startup and every 30 seconds (overlapping syncs are skipped)
 
 ## Remove
 

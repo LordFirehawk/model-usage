@@ -68,9 +68,9 @@ final class UsageStore: ObservableObject {
     private var timer: Timer?
 
     func start() {
-        load()
-        timer = Timer.scheduledTimer(withTimeInterval: 180, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.load() }
+        load(live: true)
+        timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.load(live: true) }
         }
     }
 

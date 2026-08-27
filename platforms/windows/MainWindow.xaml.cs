@@ -12,6 +12,7 @@ public partial class MainWindow : Window
     private static readonly Uri ApiUri = new("http://127.0.0.1:3999/api/tray");
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(90) };
     private readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
+    private bool _loading;
 
     public event Action<TrayPayload>? PayloadChanged;
 
@@ -23,6 +24,8 @@ public partial class MainWindow : Window
 
     public async Task LoadUsageAsync(bool live = false)
     {
+        if (_loading) return;
+        _loading = true;
         try
         {
             var uri = live ? new Uri($"{ApiUri}?live=1") : ApiUri;
@@ -53,6 +56,10 @@ public partial class MainWindow : Window
             };
             DataContext = offline;
             PayloadChanged?.Invoke(offline);
+        }
+        finally
+        {
+            _loading = false;
         }
     }
 

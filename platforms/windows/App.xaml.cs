@@ -42,10 +42,10 @@ public partial class App : System.Windows.Application
                 _window.ToggleNearTray();
         };
 
-        _timer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(3) };
-        _timer.Tick += async (_, _) => await _window.LoadUsageAsync();
+        _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        _timer.Tick += async (_, _) => await _window.LoadUsageAsync(live: true);
         _timer.Start();
-        _ = _window.LoadUsageAsync();
+        _ = _window.LoadUsageAsync(live: true);
     }
 
     private void UpdateTray(TrayPayload payload)

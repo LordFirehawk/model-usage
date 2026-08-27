@@ -16,7 +16,7 @@ Optional Omarchy placement arguments are passed through:
 ./platforms/omarchy/install.sh --after lordfirehawk.focus
 ```
 
-The plugin consumes the versioned `GET /api/tray` contract. In `system` preference mode, the API follows `~/.config/omarchy/defaults/agent`; fixed preferences can be written with `PUT /api/tray`.
+The plugin consumes the versioned `GET /api/tray` contract. It live-syncs providers on startup and every 30 seconds, skipping overlapping syncs. In `system` preference mode, the API follows `~/.config/omarchy/defaults/agent`; fixed preferences can be written with `PUT /api/tray`.
 
 ## Controls
 

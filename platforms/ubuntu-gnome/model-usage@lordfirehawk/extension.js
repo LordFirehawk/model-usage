@@ -12,7 +12,7 @@ import * as PanelMenu from "resource:///org/gnome/shell/ui/panelMenu.js";
 import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
 
 const API_URL = "http://127.0.0.1:3999/api/tray";
-const REFRESH_SECONDS = 180;
+const SYNC_SECONDS = 30;
 const RAINBOW = [
   [0.00, "#ef4444"], [0.18, "#ef4444"],
   [0.22, "#f97316"], [0.38, "#f97316"],
@@ -67,7 +67,8 @@ class ModelUsageIndicator extends PanelMenu.Button {
   constructor() {
     super(0, "Model Usage", false);
     this._destroyed = false;
-    this._session = new Soup.Session({ timeout: 15 });
+    this._refreshing = false;
+    this._session = new Soup.Session({ timeout: 90 });
 
     const box = new St.BoxLayout({ style_class: "panel-status-menu-box" });
     this._icon = new St.Icon({
@@ -87,18 +88,21 @@ class ModelUsageIndicator extends PanelMenu.Button {
       if (open)
         this.refresh(false);
     });
-    this.refresh(false);
+    this.refresh(true);
     this._timer = GLib.timeout_add_seconds(
       GLib.PRIORITY_DEFAULT,
-      REFRESH_SECONDS,
+      SYNC_SECONDS,
       () => {
-        this.refresh(false);
+        this.refresh(true);
         return GLib.SOURCE_CONTINUE;
       },
     );
   }
 
   refresh(live) {
+    if (this._refreshing)
+      return;
+    this._refreshing = true;
     const uri = `${API_URL}${live ? "?live=1" : ""}`;
     const message = Soup.Message.new("GET", uri);
     this._session.send_and_read_async(
@@ -106,6 +110,7 @@ class ModelUsageIndicator extends PanelMenu.Button {
       GLib.PRIORITY_DEFAULT,
       null,
       (session, result) => {
+        this._refreshing = false;
         if (this._destroyed)
           return;
         try {

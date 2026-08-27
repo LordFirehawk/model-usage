@@ -9,7 +9,7 @@ GET http://127.0.0.1:3999/api/tray
 GET http://127.0.0.1:3999/api/tray?live=1
 ```
 
-The cached request is inexpensive and suitable for opening a panel or polling every three minutes. `live=1` refreshes providers and can take up to 90 seconds.
+The cached request is inexpensive and suitable for opening a panel. `live=1` refreshes providers and can take up to 90 seconds. Every platform client runs this live sync on startup and every 30 seconds; clients allow only one sync at a time, so a slow refresh skips overlapping timer ticks.
 
 Headline fields:
 
@@ -76,7 +76,7 @@ Windows and macOS do not expose a universal system-wide coding-agent preference,
 All clients:
 
 - Show the selected provider's five-hour percentage at a glance
-- Poll cached data every three minutes
+- Live-sync providers on startup and every 30 seconds without overlapping requests
 - Offer an explicit live refresh
 - Render the rainbow against a fixed 0–100 scale (red → orange → yellow → green → blue)
 - Keep credentials and provider collection in the loopback service

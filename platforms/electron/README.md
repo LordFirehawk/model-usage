@@ -2,7 +2,7 @@
 
 Optional universal fallback for Windows, macOS, Ubuntu, and other Linux desktops. It reuses one hardened HTML/CSS renderer while the primary clients under `platforms/` use native platform APIs.
 
-The tray icon displays the selected provider's five-hour percentage. Clicking opens an anchored Usage/Best/Free panel with the same fixed-scale rainbow bars.
+The tray icon displays the selected provider's five-hour percentage. Clicking opens an anchored Usage/Best/Free panel with the same fixed-scale rainbow bars. It live-syncs providers on startup and every 30 seconds, skipping overlapping syncs.
 
 ## Development
 

@@ -6,6 +6,7 @@ let tray = null;
 let panel = null;
 let polling = null;
 let latest = null;
+let refreshInFlight = null;
 
 if (!app.requestSingleInstanceLock()) app.quit();
 
@@ -14,8 +15,8 @@ app.whenReady().then(() => {
   if (process.platform === "win32") app.setAppUserModelId("com.lordfirehawk.modelusage.electron");
   createPanel();
   createTray();
-  refresh(false);
-  polling = setInterval(() => refresh(false), 180_000);
+  refresh(true);
+  polling = setInterval(() => refresh(true), 30_000);
 });
 
 app.on("window-all-closed", event => event.preventDefault?.());
@@ -62,7 +63,15 @@ function createTray() {
   });
 }
 
-async function refresh(live) {
+function refresh(live) {
+  if (refreshInFlight) return refreshInFlight;
+  refreshInFlight = performRefresh(live).finally(() => {
+    refreshInFlight = null;
+  });
+  return refreshInFlight;
+}
+
+async function performRefresh(live) {
   try {
     const response = await fetch(`${API_BASE}/api/tray${live ? "?live=1" : ""}`, {
       signal: AbortSignal.timeout(live ? 90_000 : 15_000),
