@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import {
-  PERSONAL_EMAIL,
+  PERSONAL_ACCOUNT_LABEL,
   isPersonalEmail,
   normalizeEmail,
 } from "@/lib/personal-account";
@@ -186,7 +186,7 @@ export async function postCursorDashboardWithToken(
 }
 
 /**
- * Personal Cursor CLI session (personal-account).
+ * Personal Cursor CLI session for the configured personal account.
  * macOS stores tokens in Keychain; Linux stores them in Cursor's auth.json.
  */
 export async function resolveCursorCliAuth(): Promise<
@@ -203,7 +203,7 @@ export async function resolveCursorCliAuth(): Promise<
   if (!accessToken && !refreshToken) {
     return {
       ok: false,
-      reason: `Cursor CLI is not signed in. Reauthenticate as ${PERSONAL_EMAIL}.`,
+      reason: `Cursor CLI is not signed in. Reauthenticate as ${PERSONAL_ACCOUNT_LABEL}.`,
     };
   }
 
@@ -217,7 +217,7 @@ export async function resolveCursorCliAuth(): Promise<
   if (!accessToken) {
     return {
       ok: false,
-      reason: `Cursor CLI session expired. Reauthenticate as ${PERSONAL_EMAIL}.`,
+      reason: `Cursor CLI session expired. Reauthenticate as ${PERSONAL_ACCOUNT_LABEL}.`,
     };
   }
 
@@ -230,14 +230,14 @@ export async function resolveCursorCliAuth(): Promise<
   if (!email) {
     return {
       ok: false,
-      reason: `Cursor CLI token is invalid. Reauthenticate as ${PERSONAL_EMAIL}.`,
+      reason: `Cursor CLI token is invalid. Reauthenticate as ${PERSONAL_ACCOUNT_LABEL}.`,
     };
   }
 
-  if (!isPersonalEmail(email) || email !== PERSONAL_EMAIL.toLowerCase()) {
+  if (!isPersonalEmail(email)) {
     return {
       ok: false,
-      reason: `Cursor CLI is signed in as ${email}; personal dashboard needs ${PERSONAL_EMAIL}.`,
+      reason: `Cursor CLI is signed in as ${email}; personal dashboard needs ${PERSONAL_ACCOUNT_LABEL}.`,
     };
   }
 

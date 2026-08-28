@@ -1,6 +1,6 @@
 import type { ProviderId } from "@/lib/types";
 import { startClaudeReauth } from "@/lib/providers/claude";
-import { PERSONAL_EMAIL } from "@/lib/personal-account";
+import { PERSONAL_ACCOUNT_LABEL } from "@/lib/personal-account";
 import { runCommand, which } from "@/lib/process";
 
 export type ReauthResult = {
@@ -49,7 +49,7 @@ async function openMacApp(appPath: string): Promise<ReauthResult> {
   }
   return {
     ok: true,
-    message: `Opened ${appPath}. Sign in as ${PERSONAL_EMAIL}, then refresh this card.`,
+    message: `Opened ${appPath}. Sign in as ${PERSONAL_ACCOUNT_LABEL}, then refresh this card.`,
   };
 }
 
@@ -65,7 +65,7 @@ async function startCodexReauth(): Promise<ReauthResult> {
     const shellCommand = [
       "clear",
       'echo "AI Capacity — personal Codex CLI login"',
-      `echo "Sign in with the ChatGPT account for ${PERSONAL_EMAIL}."`,
+      `echo "Sign in with your personal ChatGPT account."`,
       "echo",
       `${JSON.stringify(executable)} login`,
       "echo",
@@ -100,8 +100,8 @@ async function startCursorCliReauth(): Promise<ReauthResult> {
     const shellCommand = [
       "clear",
       'echo "AI Capacity — personal Cursor CLI login"',
-      `echo "Sign in as ${PERSONAL_EMAIL} (personal account)."`,
-      'echo "Do NOT use the Cursor IDE work/work-team profile."',
+      `echo "Sign in as ${PERSONAL_ACCOUNT_LABEL}."`,
+      'echo "Do NOT use the Cursor IDE work/team profile."',
       "echo",
       `cd ${JSON.stringify(process.cwd())}`,
       `${JSON.stringify(executable)} login --trust`,
@@ -112,7 +112,7 @@ async function startCursorCliReauth(): Promise<ReauthResult> {
     if (result.ok) {
       return {
         ok: true,
-        message: `Opened Terminal for Cursor CLI login (${PERSONAL_EMAIL}). Finish there — not in Cursor IDE — then refresh.`,
+        message: `Opened Terminal for Cursor CLI login (${PERSONAL_ACCOUNT_LABEL}). Finish there — not in Cursor IDE — then refresh.`,
       };
     }
     return result;
@@ -127,7 +127,7 @@ async function startCursorCliReauth(): Promise<ReauthResult> {
   child.unref();
   return {
     ok: true,
-    message: `Started Cursor CLI login for ${PERSONAL_EMAIL}. Finish sign-in, then refresh.`,
+    message: `Started Cursor CLI login for ${PERSONAL_ACCOUNT_LABEL}. Finish sign-in, then refresh.`,
   };
 }
 
@@ -137,7 +137,7 @@ async function startAntigravityReauth(): Promise<ReauthResult> {
     const shellCommand = [
       "clear",
       'echo "AI Capacity — personal Antigravity CLI login"',
-      `echo "Sign in as ${PERSONAL_EMAIL} (Gmail) if prompted."`,
+      `echo "Sign in as ${PERSONAL_ACCOUNT_LABEL} if prompted."`,
       'echo "The dashboard reads Keychain tokens — quit agy after sign-in."',
       'echo "The Antigravity IDE does not need to stay open."',
       "echo",
@@ -147,7 +147,7 @@ async function startAntigravityReauth(): Promise<ReauthResult> {
     if (result.ok) {
       return {
         ok: true,
-        message: `Opened Terminal for Antigravity CLI login (${PERSONAL_EMAIL}). Finish sign-in there, then refresh — you can quit agy afterward.`,
+        message: `Opened Terminal for Antigravity CLI login (${PERSONAL_ACCOUNT_LABEL}). Finish sign-in there, then refresh — you can quit agy afterward.`,
       };
     }
     return result;
@@ -171,7 +171,7 @@ async function startAntigravityReauth(): Promise<ReauthResult> {
   child.unref();
   return {
     ok: true,
-    message: `Started agy. Sign in as ${PERSONAL_EMAIL}, then refresh this card. You can quit agy afterward.`,
+    message: `Started agy. Sign in as ${PERSONAL_ACCOUNT_LABEL}, then refresh this card. You can quit agy afterward.`,
   };
 }
 

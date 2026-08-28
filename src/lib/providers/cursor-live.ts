@@ -2,7 +2,7 @@ import {
   resolveCursorCliAuth,
   postCursorDashboardWithToken,
 } from "@/lib/cursor-cli-auth";
-import { PERSONAL_EMAIL } from "@/lib/personal-account";
+import { PERSONAL_ACCOUNT_LABEL } from "@/lib/personal-account";
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   return typeof value === "object" && value !== null
@@ -47,8 +47,8 @@ export type CursorPeriodUsageLive = {
 };
 
 /**
- * Live personal Cursor Spending from Cursor CLI auth (personal account).
- * Never uses Cursor IDE / work-team team sessions.
+ * Live personal Cursor Spending from Cursor CLI auth.
+ * Never uses Cursor IDE / team sessions.
  */
 export async function fetchPersonalCursorPeriodUsage(): Promise<
   | { ok: true; usage: CursorPeriodUsageLive }
@@ -68,7 +68,7 @@ export async function fetchPersonalCursorPeriodUsage(): Promise<
   if (!period) {
     return {
       ok: false,
-      reason: `Cursor CLI session expired or invalid (${auth.auth.email}). Reauthenticate as ${PERSONAL_EMAIL}.`,
+      reason: `Cursor CLI session expired or invalid (${auth.auth.email}). Reauthenticate as ${PERSONAL_ACCOUNT_LABEL}.`,
     };
   }
 

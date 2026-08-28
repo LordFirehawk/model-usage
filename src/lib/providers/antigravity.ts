@@ -25,7 +25,10 @@ import {
   loadLiveAntigravityUsage,
   readAntigravityCredentials,
 } from "@/lib/providers/antigravity-oauth";
-import { PERSONAL_EMAIL, isPersonalEmail } from "@/lib/personal-account";
+import {
+  PERSONAL_ACCOUNT_LABEL,
+  isPersonalEmail,
+} from "@/lib/personal-account";
 
 const OfficialQuotaBucketSchema = z.object({
   remaining_fraction: z.number().optional(),
@@ -162,7 +165,7 @@ export class AntigravityProvider implements UsageProvider {
       notes: [
         personalAuth
           ? "Antigravity CLI Keychain tokens found — Refresh uses Cloud Code quota APIs without the IDE"
-          : `Sign in with \`agy\` as ${PERSONAL_EMAIL}. The Antigravity IDE does not need to stay open.`,
+          : `Sign in with \`agy\` as ${PERSONAL_ACCOUNT_LABEL}. The Antigravity IDE does not need to stay open.`,
         configured
           ? "Status-line collector configured (optional backup)"
           : "Optional status-line collector can be configured from Settings",
@@ -202,7 +205,7 @@ export class AntigravityProvider implements UsageProvider {
       ? live
       : unavailable(
           live.error ??
-            `Antigravity usage unavailable. Run \`agy\` once as ${PERSONAL_EMAIL} — the IDE does not need to stay open.`,
+            `Antigravity usage unavailable. Run \`agy\` once as ${PERSONAL_ACCOUNT_LABEL} — the IDE does not need to stay open.`,
         );
   }
 
@@ -249,13 +252,13 @@ export class AntigravityProvider implements UsageProvider {
       unavailableUsage = withAuthReauthNeeded(
         unavailable(
           live.error ??
-            `Antigravity CLI login required (${PERSONAL_EMAIL}). The IDE does not need to stay open.`,
+            `Antigravity CLI login required (${PERSONAL_ACCOUNT_LABEL}). The IDE does not need to stay open.`,
         ),
       );
     } else {
       unavailableUsage = unavailable(
         live.error ??
-          `Could not read Antigravity quota. Run \`agy\` once as ${PERSONAL_EMAIL}.`,
+          `Could not read Antigravity quota. Run \`agy\` once as ${PERSONAL_ACCOUNT_LABEL}.`,
       );
     }
     saveLatestUsage(unavailableUsage);

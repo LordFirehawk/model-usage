@@ -516,7 +516,7 @@ function parseTeamMemberSpend(
 }
 
 /**
- * Collect work-team (or current Cursor team) usage snapshot via the logged-in
+ * Collect the configured Cursor team usage snapshot via the logged-in
  * Cursor session. Official Admin API key is optional for a later enhancement.
  */
 export async function collectCursorTeamSnapshot(options?: {
@@ -535,7 +535,7 @@ export async function collectCursorTeamSnapshot(options?: {
   const auth = await resolveCursorAuth("work");
   if (!auth) {
     throw new Error(
-      "Cursor work session not found. Open Cursor (work-team / work-team-account), then retry.",
+      "Cursor work session not found. Open Cursor with the configured work/team account, then retry.",
     );
   }
   const token = auth.accessToken;

@@ -9,6 +9,7 @@ import {
   markProviderRateLimited,
   parseRetryAfterMs,
 } from "@/lib/dashboard/refresh-policy";
+import { PERSONAL_ACCOUNT_LABEL } from "@/lib/personal-account";
 
 const execFileAsync = promisify(execFile);
 
@@ -272,7 +273,7 @@ export async function fetchClaudeOAuthUsage(
         ok: false,
         unauthorized: true,
         error:
-          "Claude OAuth token rejected. Run personal CLI: `claude auth login --claudeai --email personal-account`, then refresh.",
+          `Claude OAuth token rejected. Sign in to the personal CLI account (${PERSONAL_ACCOUNT_LABEL}) with \`claude auth login --claudeai\`, then refresh.`,
       };
     }
 
@@ -329,7 +330,7 @@ export async function loadLiveClaudeUsage(): Promise<ClaudeUsageFetchResult> {
       ok: false,
       unauthorized: true,
       error:
-        "Claude Code OAuth token expired. Run personal CLI: `claude auth login --claudeai --email personal-account`, then refresh.",
+        `Claude Code OAuth token expired. Sign in to the personal CLI account (${PERSONAL_ACCOUNT_LABEL}) with \`claude auth login --claudeai\`, then refresh.`,
     };
   }
 

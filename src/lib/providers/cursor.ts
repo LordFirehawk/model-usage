@@ -6,7 +6,7 @@ import {
   type ManualCursorInput,
 } from "@/lib/db/repository";
 import { resolveCursorCliAuth } from "@/lib/cursor-cli-auth";
-import { PERSONAL_EMAIL } from "@/lib/personal-account";
+import { PERSONAL_ACCOUNT_LABEL } from "@/lib/personal-account";
 import { withAuthReauthNeeded } from "@/lib/providers/auth-prompt";
 import { isoNow, parseVersionLine, runCommand, which } from "@/lib/process";
 import { fetchPersonalCursorPeriodUsage } from "@/lib/providers/cursor-live";
@@ -18,7 +18,7 @@ import type {
 } from "@/lib/types";
 
 const ADAPTER_METHOD =
-  "Cursor CLI (cursor-agent) → GetCurrentPeriodUsage for personal personal account";
+  "Cursor CLI (cursor-agent) → GetCurrentPeriodUsage for the personal account";
 
 export class CursorProvider implements UsageProvider {
   id = "cursor" as const;
@@ -51,7 +51,7 @@ export class CursorProvider implements UsageProvider {
       notes: [
         cli.ok
           ? `Cursor CLI signed in as ${cli.auth.email}`
-          : `Cursor CLI not authenticated as ${PERSONAL_EMAIL}`,
+          : `Cursor CLI not authenticated as ${PERSONAL_ACCOUNT_LABEL}`,
         "Personal dashboard uses Cursor CLI only — Work (Cursor) uses IDE team auth",
         manual
           ? "Manual Spending values available as fallback"

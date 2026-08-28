@@ -4,7 +4,11 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { z } from "zod";
-import { PERSONAL_EMAIL, isPersonalEmail, normalizeEmail } from "@/lib/personal-account";
+import {
+  PERSONAL_ACCOUNT_LABEL,
+  isPersonalEmail,
+  normalizeEmail,
+} from "@/lib/personal-account";
 
 const execFileAsync = promisify(execFile);
 
@@ -22,7 +26,9 @@ const USERINFO_URL = "https://www.googleapis.com/oauth2/v2/userinfo";
  */
 const OAUTH_CLIENT_ID =
   "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com";
-const OAUTH_CLIENT_SECRET = "[removed-client-secret]";
+// Keep the client secret out of the repository. Installed-app credentials are
+// not user tokens, but deployments may still choose to provide this locally.
+const OAUTH_CLIENT_SECRET = process.env.AI_USAGE_ANTIGRAVITY_OAUTH_CLIENT_SECRET;
 
 const KeyringTokenSchema = z.object({
   access_token: z.string().min(1),
@@ -194,7 +200,7 @@ async function readKeychainCredentials(): Promise<AntigravityAuthResult> {
     return {
       ok: false,
       error:
-        `Antigravity CLI is not signed in. Run \`agy\` once as ${PERSONAL_EMAIL} — the IDE does not need to stay open.`,
+        `Antigravity CLI is not signed in. Run \`agy\` once as ${PERSONAL_ACCOUNT_LABEL} — the IDE does not need to stay open.`,
     };
   }
 
@@ -227,7 +233,7 @@ async function readKeychainCredentials(): Promise<AntigravityAuthResult> {
     ok: false,
     error:
       errors[0] ??
-      `Antigravity CLI is not signed in. Run \`agy\` once as ${PERSONAL_EMAIL} — the IDE does not need to stay open.`,
+      `Antigravity CLI is not signed in. Run \`agy\` once as ${PERSONAL_ACCOUNT_LABEL} — the IDE does not need to stay open.`
   };
 }
 
@@ -267,10 +273,12 @@ async function refreshAccessToken(
   try {
     const body = new URLSearchParams({
       client_id: OAUTH_CLIENT_ID,
-      client_secret: OAUTH_CLIENT_SECRET,
       refresh_token: refreshToken,
       grant_type: "refresh_token",
     });
+    if (OAUTH_CLIENT_SECRET) {
+      body.set("client_secret", OAUTH_CLIENT_SECRET);
+    }
     const response = await fetch(TOKEN_URL, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -408,7 +416,7 @@ export async function loadLiveAntigravityUsage(): Promise<AntigravityOAuthUsageR
     return {
       ok: false,
       unauthorized: true,
-      error: `Antigravity CLI is signed in as ${email}; personal dashboard needs ${PERSONAL_EMAIL}.`,
+      error: `Antigravity CLI is signed in as ${email}; personal dashboard needs ${PERSONAL_ACCOUNT_LABEL}.`
     };
   }
 

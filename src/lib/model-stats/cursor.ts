@@ -208,7 +208,7 @@ function hasOwningTeam(event: Record<string, unknown>): boolean {
 
 /**
  * Keep only personal-subscription events (Pro/Ultra/etc.).
- * Exclude work-team / Business / enterprise team pool usage.
+ * Exclude business / enterprise team pool usage.
  */
 function isPersonalSubscriptionEvent(event: Record<string, unknown>): boolean {
   const product =
@@ -593,7 +593,7 @@ export async function collectCursorModelStats(options?: {
         provider: "cursor",
         models,
         source:
-          "Cursor CLI Usage API GetFilteredUsageEvents (personal personal account)",
+          "Cursor CLI Usage API GetFilteredUsageEvents (personal account)",
         scannedAt: isoNow(),
         available: models.length > 0,
         periodStart: new Date(period.startMs).toISOString(),

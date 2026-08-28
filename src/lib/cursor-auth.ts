@@ -32,7 +32,7 @@ function stateDbForProfile(profileDirName: string): string {
   );
 }
 
-/** Work (Cursor) tab: Cursor IDE sessions for work-team team. */
+/** Work (Cursor) tab: Cursor IDE sessions for a configured team account. */
 const WORK_PROFILE_CANDIDATES = ["Cursor", "Cursor-Work"] as const;
 
 function readItems(dbPath: string, keys: string[]): Map<string, string> {
@@ -245,7 +245,7 @@ export async function resolveCursorAuth(
 
 export function describeWorkAuthHint(): string {
   return (
-    "Open the Cursor IDE signed into work-team (work-team-account), " +
+    "Open the Cursor IDE signed into the configured work/team account, " +
     "then refresh Work (Cursor)."
   );
 }

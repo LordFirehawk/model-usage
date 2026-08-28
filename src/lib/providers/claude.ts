@@ -68,9 +68,11 @@ const ClaudeStatuslineSchema = z.object({
     .optional(),
 });
 
-import { PERSONAL_EMAIL, isPersonalEmail } from "@/lib/personal-account";
-
-const PERSONAL_CLAUDE_EMAIL = PERSONAL_EMAIL;
+import {
+  PERSONAL_ACCOUNT_LABEL,
+  PERSONAL_EMAIL,
+  isPersonalEmail,
+} from "@/lib/personal-account";
 
 async function readClaudeCliAuthEmail(
   executable: string,
@@ -95,7 +97,7 @@ async function readClaudeCliAuthEmail(
 }
 
 function isPersonalClaudeEmail(email: string | undefined): boolean {
-  return isPersonalEmail(email) && email?.trim().toLowerCase() === PERSONAL_CLAUDE_EMAIL.toLowerCase();
+  return isPersonalEmail(email);
 }
 
 const ADAPTER_METHOD =
@@ -165,10 +167,10 @@ export class ClaudeProvider implements UsageProvider {
         cliEmail
           ? personalCli
             ? `Personal Claude CLI signed in as ${cliEmail}`
-            : `Claude CLI is signed in as ${cliEmail} (work) — reauthenticate with ${PERSONAL_CLAUDE_EMAIL}`
+            : `Claude CLI is signed in as ${cliEmail} (work) — reauthenticate with ${PERSONAL_ACCOUNT_LABEL}`
           : auth.ok
             ? "Claude Code OAuth credentials found — Refresh uses the live usage API"
-            : `Personal Claude CLI login required (${PERSONAL_CLAUDE_EMAIL})`,
+            : `Personal Claude CLI login required (${PERSONAL_ACCOUNT_LABEL})`,
         "Claude desktop app on this machine is work-only — dashboard uses CLI credentials",
         configured
           ? "Status-line collector is configured in ~/.claude/settings.json"
@@ -214,7 +216,7 @@ export class ClaudeProvider implements UsageProvider {
       if (cliEmail && !isPersonalClaudeEmail(cliEmail)) {
         const usage = withAuthReauthNeeded(
           unavailable(
-            `Claude CLI is signed in as ${cliEmail}; personal dashboard needs ${PERSONAL_CLAUDE_EMAIL}.`,
+            `Claude CLI is signed in as ${cliEmail}; personal dashboard needs ${PERSONAL_ACCOUNT_LABEL}.`,
           ),
         );
         saveLatestUsage(usage);
@@ -608,8 +610,8 @@ export async function configureClaudeStatusline(): Promise<{
 }
 
 /**
- * Opens an interactive Claude Code CLI login for the personal Gmail account.
- * Never targets the Claude desktop IDE (work email on this machine).
+ * Opens an interactive Claude Code CLI login for the configured personal account.
+ * Never targets the Claude desktop IDE when it is configured as a work account.
  */
 export async function startClaudeReauth(): Promise<{
   ok: boolean;
@@ -623,13 +625,12 @@ export async function startClaudeReauth(): Promise<{
     };
   }
 
-  const personalEmail = PERSONAL_CLAUDE_EMAIL;
+  const personalEmail = PERSONAL_EMAIL;
   const loginArgs = [
     "auth",
     "login",
     "--claudeai",
-    "--email",
-    personalEmail,
+    ...(personalEmail ? ["--email", personalEmail] : []),
   ];
 
   if (process.platform === "darwin") {
@@ -638,8 +639,8 @@ export async function startClaudeReauth(): Promise<{
     const shellCommand = [
       "clear",
       'echo "AI Capacity — personal Claude CLI login"',
-      `echo "Sign in as ${personalEmail} (Gmail)."`,
-      'echo "Finish in the browser tab. Do NOT continue in the Claude desktop app (that is work)."',
+      `echo "Sign in as ${PERSONAL_ACCOUNT_LABEL}."`,
+      'echo "Finish in the browser tab. Do NOT continue in the Claude desktop app (if it is a work account)."',
       "echo",
       "export BROWSER=/usr/bin/open",
       `${JSON.stringify(executable)} ${loginArgs.map((a) => JSON.stringify(a)).join(" ")}`,
@@ -664,13 +665,13 @@ export async function startClaudeReauth(): Promise<{
         ok: false,
         message:
           result.stderr.trim() ||
-          `Could not open Terminal. Run: claude auth login --claudeai --email ${personalEmail}`,
+          `Could not open Terminal. Run: claude auth login --claudeai${personalEmail ? ` --email ${personalEmail}` : ""}`,
       };
     }
     return {
       ok: true,
       message:
-        `Opened Terminal for personal Claude CLI login (${personalEmail}). Finish in the browser — do not use the Claude desktop app — then refresh.`,
+        `Opened Terminal for personal Claude CLI login (${PERSONAL_ACCOUNT_LABEL}). Finish in the browser — do not use the Claude desktop app — then refresh.`,
     };
   }
 
@@ -684,7 +685,7 @@ export async function startClaudeReauth(): Promise<{
   return {
     ok: true,
     message:
-      `Started personal Claude CLI login (${personalEmail}). Finish in the browser, then refresh this card.`,
+      `Started personal Claude CLI login (${PERSONAL_ACCOUNT_LABEL}). Finish in the browser, then refresh this card.`,
   };
 }
 

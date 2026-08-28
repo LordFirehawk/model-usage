@@ -332,7 +332,7 @@ export default function WorkCursorPage(): React.JSX.Element {
             Cursor
           </h2>
           <p className="text-xs text-muted-foreground">
-            work-team team usage from your Cursor login — members, spend, models,
+            Team usage from your Cursor login — members, spend, models,
             and activity.
           </p>
         </div>

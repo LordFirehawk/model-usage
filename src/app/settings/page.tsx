@@ -256,9 +256,9 @@ export default function SettingsPage(): React.JSX.Element {
                 {provider.id === "cursor" ? (
                   <div className="space-y-3 rounded-md border border-border/60 p-3">
                     <p className="text-sm text-muted-foreground">
-                      Personal Cursor uses the Cursor CLI signed in as{" "}
-                      {`personal-account`}. Work (Cursor) uses the IDE
-                      work-team team session. Manual fields are fallback only.
+                      Personal Cursor uses the Cursor CLI account configured for this machine.
+                      Work (Cursor) uses the IDE team session. Manual fields are
+                      fallback only.
                     </p>
                     <div className="grid gap-3 md:grid-cols-2">
                       <div className="space-y-1.5">

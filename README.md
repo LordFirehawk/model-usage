@@ -55,6 +55,10 @@ npm run start
 
 The app stores snapshots in local SQLite (`data/usage.sqlite`). It does not upload usage, use cloud databases, or send provider credentials to the browser. The public OpenCode Zen catalog is read without a user API key.
 
+Account matching is configurable and contains no built-in personal identity. Copy
+`.env.example` to `.env.local` if you want strict matching for one account or
+want to mark work/team email domains. Keep `.env.local` private and uncommitted.
+
 ## Providers
 
 ### Codex
