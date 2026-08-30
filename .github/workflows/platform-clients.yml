@@ -10,30 +10,32 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.23.0
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm test
-      - run: npx tsc --noEmit
-      - run: npm run build
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm exec tsc --noEmit
+      - run: pnpm build
 
   electron:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: platforms/electron
     steps:
       - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.23.0
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: platforms/electron/package-lock.json
-      - run: npm ci --ignore-scripts
-      - run: npm audit --audit-level=high
-      - run: npm run check
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter model-usage-electron...
+      - run: pnpm --filter model-usage-electron audit --audit-level=high
+      - run: pnpm --filter model-usage-electron check
 
   windows:
     runs-on: windows-latest

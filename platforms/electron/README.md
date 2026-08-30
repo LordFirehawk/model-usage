@@ -7,9 +7,8 @@ The tray icon displays the selected provider's five-hour percentage; its menu-ba
 ## Development
 
 ```bash
-cd platforms/electron
-npm install
-npm run dev
+pnpm install
+pnpm --filter model-usage-electron dev
 ```
 
 Model Usage must already be listening on `127.0.0.1:3999`.
@@ -17,7 +16,7 @@ Model Usage must already be listening on `127.0.0.1:3999`.
 ## Build installers
 
 ```bash
-npm run dist
+pnpm --filter model-usage-electron dist
 ```
 
 `electron-builder` targets AppImage/deb, NSIS, and dmg/zip. Build each target on its native operating system. The macOS configuration deliberately uses unsigned local builds (`identity: null`); public downloads should add Developer ID signing and notarization. Windows public downloads should add Authenticode signing to avoid SmartScreen warnings.

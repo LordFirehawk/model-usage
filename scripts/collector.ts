@@ -50,13 +50,13 @@ function printHelp(): void {
   console.log(`Local AI Usage collector
 
 Usage:
-  npm run collector -- ingest claude < payload.json
-  npm run collector -- ingest antigravity < payload.json
-  npm run collector -- refresh codex
-  npm run collector -- refresh claude
-  npm run collector -- refresh antigravity
-  npm run collector -- refresh cursor
-  npm run collector -- refresh zen
+  pnpm collector -- ingest claude < payload.json
+  pnpm collector -- ingest antigravity < payload.json
+  pnpm collector -- refresh codex
+  pnpm collector -- refresh claude
+  pnpm collector -- refresh antigravity
+  pnpm collector -- refresh cursor
+  pnpm collector -- refresh zen
 `);
 }
 

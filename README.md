@@ -22,8 +22,8 @@ nvm use
 ```
 
 ```bash
-npm ci
-npm run dev
+pnpm install
+pnpm dev
 ```
 
 Open [http://127.0.0.1:3999](http://127.0.0.1:3999).
@@ -45,8 +45,8 @@ starts with an empty local history.
 Production-style local start:
 
 ```bash
-npm run build
-npm run start
+pnpm build
+pnpm start
 ```
 
 ## Privacy
@@ -100,7 +100,7 @@ to `~/.claude/settings.json`.
 Collector CLI:
 
 ```bash
-npm run collector -- ingest claude < payload.json
+pnpm collector -- ingest claude < payload.json
 ```
 
 ### Antigravity
@@ -124,8 +124,8 @@ If Keychain tokens are missing, a running local `language_server` or status-line
 Optional status-line backup: `scripts/antigravity-statusline.sh` → `/api/ingest/antigravity`.
 
 ```bash
-npm run collector -- ingest antigravity < payload.json
-npm run collector -- refresh antigravity
+pnpm collector -- ingest antigravity < payload.json
+pnpm collector -- refresh antigravity
 ```
 
 ### Cursor
@@ -148,12 +148,12 @@ History (`/history`) keeps each refresh snapshot so you can see what was free wh
 ## Collector
 
 ```bash
-npm run collector -- refresh codex
-npm run collector -- refresh claude
-npm run collector -- refresh antigravity
-npm run collector -- refresh cursor
-npm run collector -- refresh zen
-npm run collector -- ingest claude < fixtures/claude.json
+pnpm collector -- refresh codex
+pnpm collector -- refresh claude
+pnpm collector -- refresh antigravity
+pnpm collector -- refresh cursor
+pnpm collector -- refresh zen
+pnpm collector -- ingest claude < fixtures/claude.json
 ```
 
 ## Troubleshooting
@@ -196,11 +196,11 @@ See [Native menu-bar and tray clients](docs/TRAY_CLIENTS.md) for the API contrac
 ## Development
 
 ```bash
-npm test
-npm run lint
+pnpm test
+pnpm lint
 ```
 
-Platform clients are built independently in CI on Ubuntu, Windows, and macOS. The Electron fallback has its own lockfile under `platforms/electron`.
+Platform clients are built independently in CI on Ubuntu, Windows, and macOS. The Electron fallback lives in the pnpm workspace under `platforms/electron`.
 
 ## Architecture notes
 

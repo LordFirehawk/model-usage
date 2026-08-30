@@ -2,10 +2,13 @@
   "name": "model-usage",
   "version": "0.1.0",
   "private": true,
+  "packageManager": "pnpm@11.23.0",
   "engines": {
-    "node": ">=22"
+    "node": ">=22",
+    "pnpm": ">=11"
   },
   "scripts": {
+    "preinstall": "node ./scripts/ensure-pnpm.cjs",
     "dev": "next dev --hostname 127.0.0.1 --port 3999",
     "build": "next build",
     "start": "next start --hostname 127.0.0.1 --port 3999",

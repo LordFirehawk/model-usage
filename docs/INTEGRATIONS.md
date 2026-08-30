@@ -20,7 +20,7 @@ Recorded against the CLIs available on this machine while building the MVP.
   - Does **not** refresh OAuth tokens (single-use refresh would break Claude Code) — run `claude auth login` when expired
 - **Fallback:** Status-line JSON ingest (`rate_limits.five_hour` / `seven_day`)
 - **Ingress:** `scripts/claude-statusline.sh` → `POST /api/ingest/claude`
-- **CLI helper:** `npm run collector -- ingest claude`
+- **CLI helper:** `pnpm collector -- ingest claude`
 
 ## Antigravity
 
