@@ -78,7 +78,9 @@ export default function SettingsPage(): React.JSX.Element {
   }, []);
 
   useEffect(() => {
-    void load();
+    void (async () => {
+      await load();
+    })();
   }, [load]);
 
   async function toggleProvider(provider: ProviderId, enabled: boolean): Promise<void> {

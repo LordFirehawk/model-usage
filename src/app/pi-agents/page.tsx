@@ -77,37 +77,50 @@ export default function PiAgentsPage(): React.JSX.Element {
   const [newGenOnly, setNewGenOnly] = useState(false);
 
   const [liveGroups, setLiveGroups] = useState<LiveCliData[]>(CLI_GROUPS);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   // Expanded section state
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
 
-  const fetchLiveDetections = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch("/api/pi-agents", { cache: "no-store" });
-      if (res.ok) {
-        const json = await res.json();
-        if (Array.isArray(json.cliGroups)) {
-          setLiveGroups(json.cliGroups);
-          // Initialize all sections as expanded by default
-          const initial: Record<string, boolean> = {};
-          for (const g of json.cliGroups) {
-            initial[g.id] = true;
-          }
-          setOpenSections((prev) => ({ ...initial, ...prev }));
-        }
-      }
-    } catch {
-      // fallback
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  // Bumped by the refresh button to re-run the detection fetch below.
+  const [reloadToken, setReloadToken] = useState(0);
 
   useEffect(() => {
-    void fetchLiveDetections();
-  }, [fetchLiveDetections]);
+    let cancelled = false;
+
+    void (async () => {
+      try {
+        const res = await fetch("/api/pi-agents", { cache: "no-store" });
+        if (res.ok) {
+          const json = await res.json();
+          if (!cancelled && Array.isArray(json.cliGroups)) {
+            setLiveGroups(json.cliGroups);
+            // Initialize all sections as expanded by default
+            const initial: Record<string, boolean> = {};
+            for (const g of json.cliGroups) {
+              initial[g.id] = true;
+            }
+            setOpenSections((prev) => ({ ...initial, ...prev }));
+          }
+        }
+      } catch {
+        // fallback
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadToken]);
+
+  const refresh = useCallback((): void => {
+    setLoading(true);
+    setReloadToken((token) => token + 1);
+  }, []);
 
   const toggleSection = (key: string): void => {
     setOpenSections((prev) => ({
@@ -217,7 +230,7 @@ export default function PiAgentsPage(): React.JSX.Element {
             variant="outline"
             size="sm"
             className="h-8 text-xs"
-            onClick={() => void fetchLiveDetections()}
+            onClick={refresh}
             disabled={loading}
           >
             <RefreshCw

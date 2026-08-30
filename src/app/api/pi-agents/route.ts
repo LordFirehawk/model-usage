@@ -9,6 +9,16 @@ import {
   type CliId,
   type CompanyId,
 } from "@/lib/agents/data";
+import type { ProviderId } from "@/lib/types";
+
+/** Usage/detection providers backing each CLI group. `mesh` has no adapter. */
+const PROVIDER_BY_CLI: Record<CliId, ProviderId | undefined> = {
+  antigravity: "antigravity",
+  "claude-code": "claude",
+  "cursor-cli": "cursor",
+  codex: "codex",
+  mesh: undefined,
+};
 
 export const dynamic = "force-dynamic";
 
@@ -142,7 +152,7 @@ function fetchLivePiModelsOnly(): Map<string, AgentModel[]> {
   }
 
   // Sort each CLI group's models: Primary/V5 first, then alphabetical
-  for (const [cliId, models] of map.entries()) {
+  for (const models of map.values()) {
     models.sort((a, b) => {
       if (a.isPrimary !== b.isPrimary) return a.isPrimary ? -1 : 1;
       if (a.isNewGen !== b.isNewGen) return a.isNewGen ? -1 : 1;
@@ -205,15 +215,10 @@ export async function GET(): Promise<NextResponse> {
     const usageMap = new Map(latestUsages.map((u) => [u.provider, u]));
 
     const enrichedCliGroups = CLI_GROUPS.map((group) => {
-      const providerId =
-        group.id === "claude-code"
-          ? "claude"
-          : group.id === "cursor-cli"
-            ? "cursor"
-            : group.id;
+      const providerId = PROVIDER_BY_CLI[group.id];
 
-      const detection = detectionMap.get(providerId as any);
-      const usage = usageMap.get(providerId as any);
+      const detection = providerId ? detectionMap.get(providerId) : undefined;
+      const usage = providerId ? usageMap.get(providerId) : undefined;
       const liveOnlyModels = liveModelsMap.get(group.id) ?? [];
 
       return {

@@ -21,6 +21,23 @@ import type { CursorTeamSnapshot, CursorTeamUserUsage } from "@/lib/cursor-team/
 
 const STORAGE_KEY = "cursor_work_expanded_users";
 
+/**
+ * Restore the persisted expand/collapse map. Runs as a lazy initializer rather
+ * than a mount effect so the first render already has the saved state; returns
+ * empty on the server, where the user table has not rendered yet anyway.
+ */
+function readExpandedUsers(): Record<number, boolean> {
+  if (typeof window === "undefined") {
+    return {};
+  }
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    return saved ? (JSON.parse(saved) as Record<number, boolean>) : {};
+  } catch {
+    return {};
+  }
+}
+
 function formatUsdFromCents(cents: number): string {
   return new Intl.NumberFormat("en-US", {
     style: "currency",
@@ -85,13 +102,11 @@ function StatCard({
 const UserRow = memo(function UserRow({
   user,
   planUsage,
-  spendLimit,
   isExpanded,
   onToggle,
 }: {
   user: CursorTeamUserUsage;
   planUsage: CursorTeamSnapshot["planUsage"];
-  spendLimit: CursorTeamSnapshot["spendLimit"];
   isExpanded: boolean;
   onToggle: (userId: number) => void;
 }): React.JSX.Element {
@@ -233,30 +248,16 @@ export default function WorkCursorPage(): React.JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [expandedUsers, setExpandedUsers] = useState<Record<number, boolean>>({});
-  const [isLoaded, setIsLoaded] = useState(false);
+  const [expandedUsers, setExpandedUsers] =
+    useState<Record<number, boolean>>(readExpandedUsers);
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        setExpandedUsers(JSON.parse(saved));
-      }
-    } catch {
-      // ignore
-    } finally {
-      setIsLoaded(true);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!isLoaded) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(expandedUsers));
     } catch {
       // ignore
     }
-  }, [expandedUsers, isLoaded]);
+  }, [expandedUsers]);
 
   const toggleUser = useCallback((userId: number): void => {
     setExpandedUsers((prev) => ({
@@ -278,12 +279,6 @@ export default function WorkCursorPage(): React.JSX.Element {
   );
 
   const load = useCallback(async (force = false): Promise<void> => {
-    if (force) {
-      setRefreshing(true);
-    } else {
-      setLoading(true);
-    }
-    setError(null);
     try {
       const response = await fetch(
         `/api/work/cursor${force ? "?force=1" : ""}`,
@@ -310,7 +305,9 @@ export default function WorkCursorPage(): React.JSX.Element {
   }, []);
 
   useEffect(() => {
-    void load(false);
+    void (async () => {
+      await load(false);
+    })();
   }, [load]);
 
   const allExpanded = useMemo(() => {
@@ -339,7 +336,11 @@ export default function WorkCursorPage(): React.JSX.Element {
         <Button
           variant="outline"
           size="sm"
-          onClick={() => void load(true)}
+          onClick={() => {
+            setRefreshing(true);
+            setError(null);
+            void load(true);
+          }}
           disabled={loading || refreshing}
         >
           <RefreshCw
@@ -446,7 +447,6 @@ export default function WorkCursorPage(): React.JSX.Element {
                   key={user.userId}
                   user={user}
                   planUsage={snapshot.planUsage}
-                  spendLimit={snapshot.spendLimit}
                   isExpanded={Boolean(expandedUsers[user.userId])}
                   onToggle={toggleUser}
                 />
