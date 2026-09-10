@@ -1,6 +1,10 @@
 import { z } from "zod";
 import type { ProviderUsage, UsageLimit } from "@/lib/types";
-import { withAuthReauthNeeded } from "@/lib/providers/auth-prompt";
+import {
+  isLikelyAuthFailure,
+  withAuthReauthNeeded,
+} from "@/lib/providers/auth-prompt";
+import { PERSONAL_ACCOUNT_LABEL } from "@/lib/personal-account";
 import {
   formatCountdown,
   isoNow,
@@ -150,12 +154,15 @@ export class CodexProvider implements UsageProvider {
     } catch (error: unknown) {
       const message =
         error instanceof Error ? error.message : "Failed to query Codex rate limits.";
-      return {
+      const usage: ProviderUsage = {
         ...base,
         limits: [],
         available: false,
         error: message,
       };
+      return isLikelyAuthFailure(message)
+        ? withAuthReauthNeeded(usage)
+        : usage;
     }
   }
 }
@@ -305,6 +312,78 @@ function windowToLimit(
     unit: "percentage",
     resetsAt,
     resetDescription: formatCountdown(resetsAt),
+  };
+}
+
+/**
+ * Opens an interactive Codex CLI ChatGPT login for the configured personal account.
+ * Expired ChatGPT sessions still report `codex login status` as logged in, so this
+ * logs out first, then starts a fresh browser login.
+ */
+export async function startCodexReauth(): Promise<{
+  ok: boolean;
+  message: string;
+}> {
+  const executable = await which("codex");
+  if (!executable) {
+    return {
+      ok: false,
+      message: "codex CLI not found on PATH. Install Codex, then try again.",
+    };
+  }
+
+  const quoted = JSON.stringify(executable);
+  const loginCommand = `${quoted} logout; ${quoted} login`;
+
+  if (process.platform === "darwin") {
+    const shellCommand = [
+      "clear",
+      'echo "AI Capacity — personal Codex CLI login"',
+      `echo "Sign in as ${PERSONAL_ACCOUNT_LABEL}."`,
+      'echo "Finish in the browser tab. Use your personal ChatGPT account."',
+      "echo",
+      "export BROWSER=/usr/bin/open",
+      loginCommand,
+      "echo",
+      'echo "Done. Return to AI Capacity and hit Refresh."',
+    ].join("; ");
+    const appleScriptString = shellCommand
+      .replace(/\\/g, "\\\\")
+      .replace(/"/g, '\\"');
+    const result = await runCommand(
+      "/usr/bin/osascript",
+      [
+        "-e",
+        `tell application "Terminal" to do script "${appleScriptString}"`,
+        "-e",
+        'tell application "Terminal" to activate',
+      ],
+      { timeoutMs: 10_000 },
+    );
+    if (result.code !== 0) {
+      return {
+        ok: false,
+        message:
+          result.stderr.trim() ||
+          "Could not open Terminal. Run: codex logout && codex login",
+      };
+    }
+    return {
+      ok: true,
+      message: `Opened Terminal for personal Codex CLI login (${PERSONAL_ACCOUNT_LABEL}). Finish in the browser, then refresh.`,
+    };
+  }
+
+  const { spawn } = await import("node:child_process");
+  const child = spawn("/bin/sh", ["-c", loginCommand], {
+    detached: true,
+    stdio: "ignore",
+    env: { ...process.env, BROWSER: process.env.BROWSER ?? "xdg-open" },
+  });
+  child.unref();
+  return {
+    ok: true,
+    message: `Started personal Codex CLI login (${PERSONAL_ACCOUNT_LABEL}). Finish in the browser, then refresh this card.`,
   };
 }
 

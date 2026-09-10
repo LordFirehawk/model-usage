@@ -1,5 +1,6 @@
 import type { ProviderId } from "@/lib/types";
 import { startClaudeReauth } from "@/lib/providers/claude";
+import { startCodexReauth } from "@/lib/providers/codex";
 import { PERSONAL_ACCOUNT_LABEL } from "@/lib/personal-account";
 import { runCommand, which } from "@/lib/process";
 
@@ -50,39 +51,6 @@ async function openMacApp(appPath: string): Promise<ReauthResult> {
   return {
     ok: true,
     message: `Opened ${appPath}. Sign in as ${PERSONAL_ACCOUNT_LABEL}, then refresh this card.`,
-  };
-}
-
-async function startCodexReauth(): Promise<ReauthResult> {
-  const executable = await which("codex");
-  if (!executable) {
-    return {
-      ok: false,
-      message: "codex CLI not found on PATH. Install Codex, then try again.",
-    };
-  }
-  if (process.platform === "darwin") {
-    const shellCommand = [
-      "clear",
-      'echo "AI Capacity — personal Codex CLI login"',
-      `echo "Sign in with your personal ChatGPT account."`,
-      "echo",
-      `${JSON.stringify(executable)} login`,
-      "echo",
-      'echo "Done. Return to AI Capacity and hit Refresh."',
-    ].join("; ");
-    return openMacTerminal(shellCommand);
-  }
-  const { spawn } = await import("node:child_process");
-  const child = spawn(executable, ["login"], {
-    detached: true,
-    stdio: "ignore",
-    env: process.env,
-  });
-  child.unref();
-  return {
-    ok: true,
-    message: "Started `codex login`. Finish sign-in, then refresh this card.",
   };
 }
 
