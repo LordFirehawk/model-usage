@@ -31,7 +31,7 @@ Headline fields:
 
 The payload also contains normalized `providers`, `ranking`, `freeModels`, and the ten canonical `rainbowStops`. Clients must reject unknown schema versions rather than guessing.
 
-For Codex, the headline selects `primary`; for Claude it selects `five_hour`. Weekly limits remain available in provider details but never drive the menu-bar percentage.
+For Codex, the headline selects `primary`; for Claude it selects `five_hour`; for Antigravity it selects `gemini-5h`; and for Cursor it selects `included-total`, because Cursor does not report a five-hour limit. Other limits remain available in provider details but do not drive the menu-bar percentage.
 
 ## Provider preference
 

@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildTrayPayload, selectFiveHourLimit } from "@/lib/tray/payload";
+import { buildTrayPayload, selectTrayLimit } from "@/lib/tray/payload";
 import {
   agentToProvider,
   readTrayPreferences,
@@ -64,7 +64,7 @@ describe("tray payload", () => {
       { id: "five_hour", name: "Current session", usedPercent: 27 },
       { id: "seven_day", name: "Weekly", usedPercent: 91 },
     ];
-    expect(selectFiveHourLimit("claude", limits)?.id).toBe("five_hour");
+    expect(selectTrayLimit("claude", limits)?.id).toBe("five_hour");
 
     const payload = buildTrayPayload(
       {
@@ -75,6 +75,27 @@ describe("tray payload", () => {
       "claude",
     );
     expect(payload.selectedWindow?.remainingPercent).toBe(73);
+  });
+
+  it("uses Cursor included total when no five-hour limit exists", () => {
+    const limits: UsageLimit[] = [
+      { id: "included-total", name: "Included total", remainingPercent: 38 },
+      { id: "api-models", name: "API models", remainingPercent: 50 },
+      { id: "on-demand", name: "On-demand", remainingPercent: 100 },
+    ];
+
+    expect(selectTrayLimit("cursor", limits)?.id).toBe("included-total");
+
+    const payload = buildTrayPayload(
+      {
+        usages: [usage("cursor", limits)],
+        ranking: [],
+        refreshedAt: "2026-08-26T10:00:00.000Z",
+      },
+      "cursor",
+    );
+    expect(payload.selectedWindow?.remainingPercent).toBe(38);
+    expect(payload.selectedWindow?.name).toBe("Included total");
   });
 
   it("ships the same ten-stop rainbow contract as the dashboard", () => {

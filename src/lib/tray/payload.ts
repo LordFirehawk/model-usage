@@ -31,7 +31,7 @@ export function buildTrayPayload(
     (candidate) => candidate.provider === selectedProvider,
   );
   const selectedLimit = usage
-    ? selectFiveHourLimit(usage.provider, usage.limits)
+    ? selectTrayLimit(usage.provider, usage.limits)
     : undefined;
   const remaining = selectedLimit
     ? resolveRemainingPercent(selectedLimit)
@@ -88,7 +88,7 @@ export function buildTrayPayload(
   };
 }
 
-export function selectFiveHourLimit(
+export function selectTrayLimit(
   provider: ProviderId,
   limits: UsageLimit[],
 ): UsageLimit | undefined {
@@ -96,6 +96,7 @@ export function selectFiveHourLimit(
     codex: ["primary"],
     claude: ["five_hour"],
     antigravity: ["gemini-5h", "3p-5h"],
+    cursor: ["included-total"],
   };
   for (const id of preferredIds[provider] ?? []) {
     const exact = limits.find((limit) => limit.id === id);
