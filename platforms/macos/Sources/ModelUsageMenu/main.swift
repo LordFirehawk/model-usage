@@ -64,6 +64,7 @@ final class UsageStore: ObservableObject {
     @Published var payload: TrayPayload?
     @Published var error: String?
     @Published var loading = false
+    @Published var selectingProviderID: String?
     var onPayload: ((TrayPayload?) -> Void)?
     private var timer: Timer?
 
@@ -85,14 +86,7 @@ final class UsageStore: ObservableObject {
         Task {
             defer { loading = false }
             do {
-                var components = URLComponents(url: apiBase.appendingPathComponent("api/tray"), resolvingAgainstBaseURL: false)!
-                if live { components.queryItems = [URLQueryItem(name: "live", value: "1")] }
-                let (data, response) = try await URLSession.shared.data(from: components.url!)
-                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                    throw URLError(.badServerResponse)
-                }
-                let next = try JSONDecoder().decode(TrayPayload.self, from: data)
-                guard next.schemaVersion == 1 else { throw URLError(.cannotParseResponse) }
+                let next = try await fetchPayload(live: live)
                 payload = next
                 error = nil
                 onPayload?(next)
@@ -102,6 +96,57 @@ final class UsageStore: ObservableObject {
             }
         }
     }
+
+    func selectProvider(_ providerID: String) {
+        guard selectingProviderID == nil, providerID != payload?.selectedProvider else { return }
+        selectingProviderID = providerID
+        Task {
+            defer { selectingProviderID = nil }
+            do {
+                var request = URLRequest(url: apiBase.appendingPathComponent("api/tray"))
+                request.httpMethod = "PUT"
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                request.httpBody = try JSONEncoder().encode(
+                    TrayPreferenceRequest(
+                        mode: "fixed",
+                        provider: providerID,
+                        quotaWindow: "five-hour"
+                    )
+                )
+                let (_, response) = try await URLSession.shared.data(for: request)
+                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                    throw URLError(.badServerResponse)
+                }
+                let next = try await fetchPayload(live: false)
+                payload = next
+                error = nil
+                onPayload?(next)
+            } catch {
+                self.error = "Could not change the menu bar provider. \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func fetchPayload(live: Bool) async throws -> TrayPayload {
+        var components = URLComponents(
+            url: apiBase.appendingPathComponent("api/tray"),
+            resolvingAgainstBaseURL: false
+        )!
+        if live { components.queryItems = [URLQueryItem(name: "live", value: "1")] }
+        let (data, response) = try await URLSession.shared.data(from: components.url!)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+        let next = try JSONDecoder().decode(TrayPayload.self, from: data)
+        guard next.schemaVersion == 1 else { throw URLError(.cannotParseResponse) }
+        return next
+    }
+}
+
+private struct TrayPreferenceRequest: Encodable {
+    let mode: String
+    let provider: String
+    let quotaWindow: String
 }
 
 @main
@@ -122,10 +167,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let popover = NSPopover()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        statusItem = NSStatusBar.system.statusItem(withLength: 124)
         if let button = statusItem.button {
             button.image = NSImage(systemSymbolName: "brain.head.profile", accessibilityDescription: "Model Usage")
             button.imagePosition = .imageLeading
+            button.alignment = .left
+            button.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
             button.title = "—"
             button.target = self
             button.action = #selector(togglePopover)
@@ -138,12 +185,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         store.onPayload = { [weak self] payload in
             guard let button = self?.statusItem.button else { return }
-            button.title = payload?.selectedWindow.map {
-                "\(Int($0.remainingPercent.rounded()))%\(resetSuffix($0))"
-            } ?? "n/a"
-            button.toolTip = payload?.selectedWindow.map {
-                "\(payload?.selectedProviderName ?? "Model Usage") — \(Int($0.remainingPercent.rounded()))% five-hour remaining\(resetSuffix($0, prefix: " · resets in "))"
-            } ?? "Model Usage unavailable"
+            button.title = menuBarTitle(payload)
+            button.toolTip = menuBarTooltip(payload)
         }
         store.start()
     }
@@ -202,7 +245,12 @@ struct ContentView: View {
                     switch tab {
                     case 1: RankingView(ranking: payload.ranking)
                     case 2: FreeModelsView(models: payload.freeModels)
-                    default: ProvidersView(providers: payload.providers)
+                    default: ProvidersView(
+                        providers: payload.providers,
+                        selectedProviderID: payload.selectedProvider,
+                        selectingProviderID: store.selectingProviderID,
+                        onSelect: store.selectProvider
+                    )
                     }
                 } else {
                     VStack(spacing: 10) {
@@ -222,12 +270,15 @@ struct ContentView: View {
     private var headline: String {
         guard let payload = store.payload else { return store.error ?? "Local five-hour capacity" }
         guard let window = payload.selectedWindow else { return "\(payload.selectedProviderName) unavailable" }
-        return "\(payload.selectedProviderName) · \(Int(window.remainingPercent.rounded()))% five-hour remaining\(resetSuffix(window, prefix: " · resets in "))"
+        return "\(payload.selectedProviderName) · \(Int(window.remainingPercent.rounded()))% \(window.name.lowercased()) remaining\(detailResetSuffix(window, providerID: payload.selectedProvider))"
     }
 }
 
 struct ProvidersView: View {
     let providers: [TrayProvider]
+    let selectedProviderID: String
+    let selectingProviderID: String?
+    let onSelect: (String) -> Void
 
     var body: some View {
         ScrollView {
@@ -236,31 +287,39 @@ struct ProvidersView: View {
                     VStack(alignment: .leading, spacing: 9) {
                         HStack {
                             Text(provider.displayName).font(.headline)
+                            if let plan = provider.plan {
+                                Text(compactPlan(plan))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
                             Spacer()
+                            providerSelectionButton(provider)
                             Text(provider.available ? "CONNECTED" : "UNAVAILABLE")
                                 .font(.caption2.bold())
                                 .foregroundStyle(provider.available ? Color.green : Color.pink)
-                        }
-                        if let plan = provider.plan {
-                            Text(plan).font(.caption).foregroundStyle(.secondary)
                         }
                         if let error = provider.error {
                             Text(error).font(.caption).foregroundStyle(.orange)
                         }
                         ForEach(provider.limits) { limit in
                             VStack(spacing: 5) {
-                                HStack {
-                                    Text(limit.name).font(.caption)
-                                    Spacer()
+                                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                    Text(limit.name).font(.caption).lineLimit(1)
+                                    Spacer(minLength: 8)
+                                    if let reset = limit.resetDescription {
+                                        Text(limitResetLabel(reset, providerID: provider.id))
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    }
                                     Text(limit.valueLabel)
                                         .font(.caption.bold())
                                         .foregroundStyle(capacityColor(limit.remainingPercent))
+                                        .lineLimit(1)
                                 }
                                 if let percent = limit.remainingPercent {
                                     RainbowBar(percent: percent).frame(height: 8)
-                                }
-                                if let reset = limit.resetDescription {
-                                    HStack { Spacer(); Text("Reset \(reset)").font(.caption2).foregroundStyle(.secondary) }
                                 }
                             }
                         }
@@ -272,6 +331,83 @@ struct ProvidersView: View {
             }
         }
     }
+
+    @ViewBuilder
+    private func providerSelectionButton(_ provider: TrayProvider) -> some View {
+        let isSelected = provider.id == selectedProviderID
+        let isSelecting = provider.id == selectingProviderID
+
+        Button {
+            onSelect(provider.id)
+        } label: {
+            if isSelecting {
+                ProgressView().controlSize(.small)
+            } else {
+                Image(systemName: isSelected ? "eye" : "eye.slash")
+            }
+        }
+        .buttonStyle(.plain)
+        .frame(width: 24, height: 24)
+        .contentShape(Rectangle())
+        .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+        .disabled(isSelected || selectingProviderID != nil)
+        .help(isSelected ? "Currently shown in the menu bar" : "Show \(provider.displayName) usage in the menu bar")
+        .accessibilityLabel(
+            isSelected
+                ? "\(provider.displayName), shown in menu bar"
+                : "Show \(provider.displayName) in menu bar"
+        )
+    }
+}
+
+private func compactPlan(_ plan: String) -> String {
+    plan.components(separatedBy: " · ").first ?? plan
+}
+
+private func menuBarTitle(_ payload: TrayPayload?) -> String {
+    guard let payload, let window = payload.selectedWindow else { return "n/a" }
+    let percent = Int(window.remainingPercent.rounded())
+    guard let reset = window.resetDescription, !reset.isEmpty else { return "\(percent)%" }
+    if payload.selectedProvider == "cursor", let days = cursorDaysLeft(reset) {
+        return "\(percent)% · \(compactDaysLeft(days))"
+    }
+    return "\(percent)% · \(reset)"
+}
+
+private func menuBarTooltip(_ payload: TrayPayload?) -> String {
+    guard let payload, let window = payload.selectedWindow else { return "Model Usage unavailable" }
+    return "\(payload.selectedProviderName) — \(Int(window.remainingPercent.rounded()))% \(window.name.lowercased()) remaining\(detailResetSuffix(window, providerID: payload.selectedProvider))"
+}
+
+private func detailResetSuffix(_ window: TrayWindow, providerID: String) -> String {
+    guard let reset = window.resetDescription, !reset.isEmpty else { return "" }
+    if providerID == "cursor", let days = cursorDaysLeft(reset) {
+        return " · \(days)"
+    }
+    return " · resets in \(reset)"
+}
+
+private func limitResetLabel(_ reset: String, providerID: String) -> String {
+    if providerID == "cursor", let days = cursorDaysLeft(reset) {
+        return days
+    }
+    return "Reset \(reset)"
+}
+
+private func cursorDaysLeft(_ reset: String) -> String? {
+    guard
+        let opening = reset.lastIndex(of: "("),
+        let closing = reset.lastIndex(of: ")"),
+        opening < closing
+    else { return nil }
+
+    let value = String(reset[reset.index(after: opening)..<closing])
+    return value.hasSuffix(" day left") || value.hasSuffix(" days left") ? value : nil
+}
+
+private func compactDaysLeft(_ days: String) -> String {
+    days.replacingOccurrences(of: " days left", with: "d left")
+        .replacingOccurrences(of: " day left", with: "d left")
 }
 
 struct RankingView: View {
@@ -324,11 +460,6 @@ struct FreeModelsView: View {
             }
         }
     }
-}
-
-private func resetSuffix(_ window: TrayWindow, prefix: String = " · ") -> String {
-    guard let reset = window.resetDescription, !reset.isEmpty else { return "" }
-    return "\(prefix)\(reset)"
 }
 
 struct RainbowBar: View {
