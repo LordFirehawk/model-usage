@@ -2,6 +2,7 @@ import Database from "better-sqlite3";
 import { access } from "node:fs/promises";
 import path from "node:path";
 import { homedir } from "node:os";
+import { decodeCursorStoredTokens } from "@/lib/cursor-token-storage";
 
 const OAUTH_TOKEN_URL = "https://api2.cursor.sh/oauth/token";
 /** Public Cursor IDE OAuth client id used by community tools / Cursor itself. */
@@ -185,14 +186,17 @@ async function readAuthFromProfile(
   if (!accessToken) {
     return undefined;
   }
+  const tokens = await decodeCursorStoredTokens({
+    accessToken,
+    refreshToken: items.get("cursorAuth/refreshToken"),
+  });
   return {
     profileKind,
     profileDirName,
     stateDbPath,
     email: items.get("cursorAuth/cachedEmail"),
     membershipType: items.get("cursorAuth/stripeMembershipType"),
-    accessToken,
-    refreshToken: items.get("cursorAuth/refreshToken"),
+    ...tokens,
   };
 }
 
