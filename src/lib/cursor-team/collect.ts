@@ -8,13 +8,24 @@ import type {
   CursorTeamModelUsage,
   CursorTeamSnapshot,
   CursorTeamUserUsage,
+  CursorViewerDailyUsage,
+  CursorViewerModelUsage,
+  CursorViewerTodaySnapshot,
 } from "@/lib/cursor-team/types";
 
 const CACHE_TTL_MS = 20 * 60_000;
+// Past the TTL a snapshot is still served (and refreshed in the background) for this long.
+const CACHE_STALE_MAX_MS = 24 * 60 * 60_000;
+const REQUEST_TIMEOUT_MS = 20_000;
+const VIEWER_TODAY_CACHE_TTL_MS = 60_000;
 const CURSOR_API = "https://api2.cursor.sh/aiserver.v1.DashboardService";
 
 function cachePath(): string {
   return path.join(process.cwd(), "data", "cursor-team-cache.json");
+}
+
+function viewerTodayCachePath(): string {
+  return path.join(process.cwd(), "data", "cursor-viewer-today-cache.json");
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -91,6 +102,7 @@ async function postDashboard(
       },
       body: JSON.stringify(body),
       cache: "no-store",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     if (!response.ok) {
       return undefined;
@@ -102,7 +114,9 @@ async function postDashboard(
   }
 }
 
-async function readCache(): Promise<CursorTeamSnapshot | undefined> {
+async function readCache(): Promise<
+  { snapshot: CursorTeamSnapshot; ageMs: number } | undefined
+> {
   try {
     const raw = await readFile(cachePath(), "utf8");
     const parsed = JSON.parse(raw) as {
@@ -112,11 +126,11 @@ async function readCache(): Promise<CursorTeamSnapshot | undefined> {
     if (!parsed.savedAt || !parsed.snapshot) {
       return undefined;
     }
-    const age = Date.now() - new Date(parsed.savedAt).getTime();
-    if (!Number.isFinite(age) || age > CACHE_TTL_MS) {
+    const ageMs = Date.now() - new Date(parsed.savedAt).getTime();
+    if (!Number.isFinite(ageMs) || ageMs > CACHE_STALE_MAX_MS) {
       return undefined;
     }
-    return parsed.snapshot;
+    return { snapshot: parsed.snapshot, ageMs };
   } catch {
     return undefined;
   }
@@ -129,6 +143,111 @@ async function writeCache(snapshot: CursorTeamSnapshot): Promise<void> {
     `${JSON.stringify({ savedAt: isoNow(), snapshot })}\n`,
     "utf8",
   );
+}
+
+async function readViewerTodayCache(): Promise<CursorViewerTodaySnapshot | undefined> {
+  try {
+    const raw = await readFile(viewerTodayCachePath(), "utf8");
+    const parsed: unknown = JSON.parse(raw);
+    const record = asRecord(parsed);
+    const snapshot = asRecord(record?.snapshot);
+    const savedAt = asString(record?.savedAt);
+    if (!snapshot || !savedAt) return undefined;
+    const age = Date.now() - new Date(savedAt).getTime();
+    if (!Number.isFinite(age) || age > VIEWER_TODAY_CACHE_TTL_MS) return undefined;
+    const scannedAt = asString(snapshot.scannedAt);
+    const date = asString(snapshot.date);
+    const teamName = asString(snapshot.teamName);
+    const userId = asNumber(snapshot.userId);
+    const events = asNumber(snapshot.events);
+    const apiCostCents = asNumber(snapshot.apiCostCents);
+    if (!scannedAt || !date || !teamName || userId <= 0) return undefined;
+    return { scannedAt, date, teamName, userId, events, apiCostCents };
+  } catch {
+    return undefined;
+  }
+}
+
+async function writeViewerTodayCache(snapshot: CursorViewerTodaySnapshot): Promise<void> {
+  await mkdir(path.dirname(viewerTodayCachePath()), { recursive: true });
+  await writeFile(
+    viewerTodayCachePath(),
+    `${JSON.stringify({ savedAt: isoNow(), snapshot })}\n`,
+    "utf8",
+  );
+}
+
+export async function collectCursorViewerToday(options?: {
+  force?: boolean;
+}): Promise<CursorViewerTodaySnapshot> {
+  if (!options?.force) {
+    const cached = await readViewerTodayCache();
+    if (cached) return cached;
+  }
+
+  const auth = await resolveCursorAuth("work");
+  if (!auth) {
+    throw new Error(
+      "Cursor work session not found. Open Cursor with the configured work/team account, then retry.",
+    );
+  }
+  const me = auth.me ?? (await postDashboard(auth.accessToken, "GetMe", {}));
+  const userId = asNumber(me?.userId);
+  const teamId = asNumber(me?.teamId) || readCachedTeam(auth.stateDbPath)?.teamId || 0;
+  if (userId <= 0 || teamId <= 0) {
+    throw new Error("Could not resolve the signed-in Cursor work member.");
+  }
+
+  const now = Date.now();
+  const dayStart = new Date(now);
+  dayStart.setUTCHours(0, 0, 0, 0);
+  const pageSize = 1000;
+  let page = 1;
+  let events = 0;
+  let apiCostCents = 0;
+
+  while (page <= 100) {
+    const payload = await postDashboard(auth.accessToken, "GetFilteredUsageEvents", {
+      teamId,
+      userId,
+      startDate: String(dayStart.getTime()),
+      endDate: String(now),
+      page,
+      pageSize,
+    });
+    if (!payload) throw new Error("Could not load Cursor work usage events.");
+    const rows = payload.usageEventsDisplay;
+    if (!Array.isArray(rows) || rows.length === 0) break;
+
+    let oldest = Number.POSITIVE_INFINITY;
+    for (const item of rows) {
+      const event = asRecord(item);
+      if (!event) continue;
+      const timestamp = asNumber(event.timestamp);
+      if (timestamp > 0 && timestamp < oldest) oldest = timestamp;
+      if (asNumber(event.owningUser) !== userId) continue;
+      if (timestamp < dayStart.getTime() || timestamp > now) continue;
+      const usage = asRecord(event.tokenUsage);
+      apiCostCents += asNumber(usage?.totalCents);
+      events += 1;
+    }
+
+    const total = asNumber(payload.totalUsageEventsCount);
+    if ((total > 0 && page * pageSize >= total) || oldest < dayStart.getTime()) break;
+    page += 1;
+  }
+
+  const cachedTeam = readCachedTeam(auth.stateDbPath);
+  const snapshot: CursorViewerTodaySnapshot = {
+    scannedAt: isoNow(),
+    date: dayStart.toISOString().slice(0, 10),
+    teamName: asString(me?.teamName) || cachedTeam?.name || `Team ${teamId}`,
+    userId,
+    events,
+    apiCostCents,
+  };
+  await writeViewerTodayCache(snapshot);
+  return snapshot;
 }
 
 function parseMembers(payload: Record<string, unknown> | undefined): CursorTeamMember[] {
@@ -268,36 +387,25 @@ type MutableUserAgg = {
   includedCalls: number;
 };
 
-async function fetchPagesConcurrently(
-  token: string,
-  teamId: number,
-  startPage: number,
-  endPage: number,
-  pageSize: number,
-  concurrency = 6,
-): Promise<Map<number, Record<string, unknown> | undefined>> {
-  const results = new Map<number, Record<string, unknown> | undefined>();
-  const pages: number[] = [];
-  for (let p = startPage; p <= endPage; p++) {
-    pages.push(p);
-  }
+type MutableViewerDailyUsage = Omit<CursorViewerDailyUsage, "date">;
+type MutableViewerModelUsage = Omit<CursorViewerModelUsage, "modelId">;
 
+async function mapConcurrently<T, R>(
+  items: T[],
+  concurrency: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = new Array(items.length);
   let index = 0;
   async function worker() {
-    while (index < pages.length) {
-      const pageNum = pages[index++];
-      const res = await postDashboard(token, "GetFilteredUsageEvents", {
-        teamId,
-        page: pageNum,
-        pageSize,
-      });
-      results.set(pageNum, res);
+    while (index < items.length) {
+      const i = index++;
+      results[i] = await fn(items[i]);
     }
   }
-
-  const workerCount = Math.min(concurrency, pages.length);
-  const workers = Array.from({ length: workerCount }, () => worker());
-  await Promise.all(workers);
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, items.length) }, () => worker()),
+  );
   return results;
 }
 
@@ -306,9 +414,11 @@ function processUsageEvents(
   startMs: number,
   endMs: number,
   users: Map<number, MutableUserAgg>,
-): { eventsScanned: number; oldest: number } {
+  viewerUserId: number,
+  viewerDaily: Map<string, MutableViewerDailyUsage>,
+  viewerModels: Map<string, MutableViewerModelUsage>,
+): number {
   let eventsScanned = 0;
-  let oldest = Number.POSITIVE_INFINITY;
 
   for (const item of events) {
     const event = asRecord(item);
@@ -316,9 +426,6 @@ function processUsageEvents(
       continue;
     }
     const ts = asNumber(event.timestamp);
-    if (ts > 0 && ts < oldest) {
-      oldest = ts;
-    }
     if (ts > 0 && (ts < startMs || ts > endMs)) {
       continue;
     }
@@ -369,128 +476,135 @@ function processUsageEvents(
       existing.includedCalls += 1;
     }
     users.set(userId, existing);
+
+    if (userId === viewerUserId && ts > 0) {
+      const day = new Date(ts).toISOString().slice(0, 10);
+      const daily = viewerDaily.get(day) ?? {
+        events: 0,
+        apiCostCents: 0,
+        onDemandCostCents: 0,
+      };
+      daily.events += 1;
+      daily.apiCostCents += totalCents;
+      daily.onDemandCostCents += onDemandCents;
+      viewerDaily.set(day, daily);
+
+      const modelId =
+        asString(event.modelIntent).trim() ||
+        asString(event.modelName).trim() ||
+        asString(event.model).trim() ||
+        asString(usage.modelIntent).trim() ||
+        "Unknown model";
+      const model = viewerModels.get(modelId) ?? {
+        events: 0,
+        apiCostCents: 0,
+      };
+      model.events += 1;
+      model.apiCostCents += totalCents;
+      viewerModels.set(modelId, model);
+    }
     eventsScanned += 1;
   }
 
-  return { eventsScanned, oldest };
+  return eventsScanned;
 }
+
+// Cursor caps pageSize at 1000. Filtering by the billing period server-side means every page we fetch
+// is in range, so the page count is known after page 1 and the rest can be fetched in parallel.
+const EVENTS_PAGE_SIZE = 1000;
+const EVENTS_MAX_PAGES = 100;
+const EVENTS_CONCURRENCY = 8;
 
 async function collectPerUserUsage(
   token: string,
   teamId: number,
   startMs: number,
   endMs: number,
-): Promise<{ users: Map<number, MutableUserAgg>; eventsScanned: number; complete: boolean }> {
+  viewerUserId: number,
+): Promise<{
+  users: Map<number, MutableUserAgg>;
+  viewerDaily: Map<string, MutableViewerDailyUsage>;
+  viewerModels: Map<string, MutableViewerModelUsage>;
+  eventsScanned: number;
+  complete: boolean;
+}> {
   const users = new Map<number, MutableUserAgg>();
-  let eventsScanned = 0;
-  const pageSize = 200;
-  let complete = false;
+  const viewerDaily = new Map<string, MutableViewerDailyUsage>();
+  const viewerModels = new Map<string, MutableViewerModelUsage>();
+  const fetchPage = (page: number) =>
+    postDashboard(token, "GetFilteredUsageEvents", {
+      teamId,
+      startDate: String(startMs),
+      endDate: String(endMs),
+      page,
+      pageSize: EVENTS_PAGE_SIZE,
+    });
 
-  const payload1 = await postDashboard(token, "GetFilteredUsageEvents", {
-    teamId,
-    page: 1,
-    pageSize,
-  });
-  const events1 = payload1?.usageEventsDisplay;
-  if (!Array.isArray(events1) || events1.length === 0) {
-    return { users, eventsScanned: 0, complete: true };
+  const first = await fetchPage(1);
+  const firstEvents = first?.usageEventsDisplay;
+  if (!Array.isArray(firstEvents)) {
+    return { users, viewerDaily, viewerModels, eventsScanned: 0, complete: false };
   }
 
-  const { eventsScanned: scanned1, oldest: oldest1 } = processUsageEvents(
-    events1,
-    startMs,
-    endMs,
-    users,
+  const total = asNumber(first?.totalUsageEventsCount);
+  const totalPages = Math.ceil(total / EVENTS_PAGE_SIZE);
+  const pages = Array.from(
+    { length: Math.max(0, Math.min(EVENTS_MAX_PAGES, totalPages) - 1) },
+    (_, i) => i + 2,
   );
-  eventsScanned += scanned1;
+  const rest = await mapConcurrently(pages, EVENTS_CONCURRENCY, fetchPage);
 
-  const total = asNumber(payload1?.totalUsageEventsCount);
-  if (total > 0 && 1 * pageSize >= total) {
-    return { users, eventsScanned, complete: true };
-  }
-  if (Number.isFinite(oldest1) && oldest1 < startMs) {
-    return { users, eventsScanned, complete: true };
-  }
-
-  if (total > 0) {
-    const totalPages = Math.ceil(total / pageSize);
-    const maxPages = Math.min(100, totalPages);
-    if (maxPages > 1) {
-      const pageResults = await fetchPagesConcurrently(
-        token,
-        teamId,
-        2,
-        maxPages,
-        pageSize,
-        6,
-      );
-
-      for (let page = 2; page <= maxPages; page++) {
-        const payload = pageResults.get(page);
-        const events = payload?.usageEventsDisplay;
-        if (!Array.isArray(events) || events.length === 0) {
-          complete = true;
-          break;
-        }
-
-        const { eventsScanned: scanned, oldest } = processUsageEvents(
-          events,
-          startMs,
-          endMs,
-          users,
-        );
-        eventsScanned += scanned;
-
-        const pageTotal = asNumber(payload?.totalUsageEventsCount);
-        const effectiveTotal = pageTotal > 0 ? pageTotal : total;
-        if (effectiveTotal > 0 && page * pageSize >= effectiveTotal) {
-          complete = true;
-          break;
-        }
-        if (Number.isFinite(oldest) && oldest < startMs) {
-          complete = true;
-          break;
-        }
-      }
-    } else {
-      complete = true;
+  let eventsScanned = 0;
+  let complete = totalPages <= EVENTS_MAX_PAGES;
+  for (const payload of [first, ...rest]) {
+    const events = payload?.usageEventsDisplay;
+    if (!Array.isArray(events)) {
+      complete = false;
+      continue;
     }
-  } else {
-    let page = 2;
-    while (page <= 100) {
-      const payload = await postDashboard(token, "GetFilteredUsageEvents", {
-        teamId,
-        page,
-        pageSize,
-      });
-      const events = payload?.usageEventsDisplay;
-      if (!Array.isArray(events) || events.length === 0) {
-        complete = true;
-        break;
-      }
-
-      const { eventsScanned: scanned, oldest } = processUsageEvents(
-        events,
-        startMs,
-        endMs,
-        users,
-      );
-      eventsScanned += scanned;
-
-      const pageTotal = asNumber(payload?.totalUsageEventsCount);
-      if (pageTotal > 0 && page * pageSize >= pageTotal) {
-        complete = true;
-        break;
-      }
-      if (Number.isFinite(oldest) && oldest < startMs) {
-        complete = true;
-        break;
-      }
-      page += 1;
-    }
+    eventsScanned += processUsageEvents(
+      events,
+      startMs,
+      endMs,
+      users,
+      viewerUserId,
+      viewerDaily,
+      viewerModels,
+    );
   }
 
-  return { users, eventsScanned, complete };
+  return { users, viewerDaily, viewerModels, eventsScanned, complete };
+}
+
+function viewerDailyUsage(
+  startMs: number,
+  endMs: number,
+  values: Map<string, MutableViewerDailyUsage>,
+): CursorViewerDailyUsage[] {
+  const rows: CursorViewerDailyUsage[] = [];
+  const cursor = new Date(startMs);
+  cursor.setUTCHours(0, 0, 0, 0);
+  const lastDay = Math.min(endMs, Date.now());
+  while (cursor.getTime() <= lastDay) {
+    const date = cursor.toISOString().slice(0, 10);
+    const value = values.get(date) ?? {
+      events: 0,
+      apiCostCents: 0,
+      onDemandCostCents: 0,
+    };
+    rows.push({ date, ...value });
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return rows;
+}
+
+function viewerModelUsage(
+  values: Map<string, MutableViewerModelUsage>,
+): CursorViewerModelUsage[] {
+  return [...values.entries()]
+    .map(([modelId, value]) => ({ modelId, ...value }))
+    .sort((a, b) => b.events - a.events || b.apiCostCents - a.apiCostCents)
+    .slice(0, 10);
 }
 
 function parseTeamMemberSpend(
@@ -515,9 +629,20 @@ function parseTeamMemberSpend(
   return map;
 }
 
+let inFlightScan: Promise<CursorTeamSnapshot> | undefined;
+
+/** One scan at a time: overlapping callers (popover peek, refresh, background revalidate) share it. */
+function scanCursorTeam(): Promise<CursorTeamSnapshot> {
+  inFlightScan ??= scanCursorTeamUncached().finally(() => {
+    inFlightScan = undefined;
+  });
+  return inFlightScan;
+}
+
 /**
  * Collect the configured Cursor team usage snapshot via the logged-in
  * Cursor session. Official Admin API key is optional for a later enhancement.
+ * Without `force`, an expired cache is still returned immediately while a rescan runs behind it.
  */
 export async function collectCursorTeamSnapshot(options?: {
   force?: boolean;
@@ -525,13 +650,20 @@ export async function collectCursorTeamSnapshot(options?: {
   if (!options?.force) {
     const cached = await readCache();
     if (cached) {
+      const expired = cached.ageMs > CACHE_TTL_MS;
+      if (expired) {
+        scanCursorTeam().catch(() => undefined);
+      }
       return {
-        ...cached,
-        note: `${cached.note} Served from cache.`,
+        ...cached.snapshot,
+        note: `${cached.snapshot.note} Served from cache${expired ? "; refreshing in the background" : ""}.`,
       };
     }
   }
+  return scanCursorTeam();
+}
 
+async function scanCursorTeamUncached(): Promise<CursorTeamSnapshot> {
   const auth = await resolveCursorAuth("work");
   if (!auth) {
     throw new Error(
@@ -553,29 +685,37 @@ export async function collectCursorTeamSnapshot(options?: {
   const teamName =
     asString(me?.teamName) || cachedTeam?.name || `Team ${teamId}`;
 
-  const [
-    periodPayload,
-    membersPayload,
-    modelsPayload,
-    analyticsPayload,
-    hardLimitPayload,
-    policyPayload,
-    teamSpendPayload,
-  ] = await Promise.all([
-    postDashboard(token, "GetCurrentPeriodUsage", {}),
-    postDashboard(token, "GetTeamMembers", { teamId }),
-    postDashboard(token, "GetAggregatedUsageEvents", { teamId }),
-    postDashboard(token, "GetUserAnalytics", {}),
-    postDashboard(token, "GetHardLimit", {}),
-    postDashboard(token, "GetUsageLimitPolicyStatus", {}),
-    postDashboard(token, "GetTeamSpend", { teamId }),
-  ]);
-
+  // Only the event scan depends on the billing period, so start it as soon as the period arrives
+  // and let the remaining dashboard calls run alongside it.
+  const periodPayload = await postDashboard(token, "GetCurrentPeriodUsage", {});
   const startMs = asNumber(periodPayload?.billingCycleStart);
   const endMs = asNumber(periodPayload?.billingCycleEnd);
   if (startMs <= 0 || endMs <= 0) {
     throw new Error("Could not resolve Cursor team billing period.");
   }
+
+  const viewerUserId = asNumber(me?.userId);
+  const [
+    [
+      membersPayload,
+      modelsPayload,
+      analyticsPayload,
+      hardLimitPayload,
+      policyPayload,
+      teamSpendPayload,
+    ],
+    perUser,
+  ] = await Promise.all([
+    Promise.all([
+      postDashboard(token, "GetTeamMembers", { teamId }),
+      postDashboard(token, "GetAggregatedUsageEvents", { teamId }),
+      postDashboard(token, "GetUserAnalytics", {}),
+      postDashboard(token, "GetHardLimit", {}),
+      postDashboard(token, "GetUsageLimitPolicyStatus", {}),
+      postDashboard(token, "GetTeamSpend", { teamId }),
+    ]),
+    collectPerUserUsage(token, teamId, startMs, endMs, viewerUserId),
+  ]);
 
   const plan = asRecord(periodPayload?.planUsage) ?? {};
   const spend = asRecord(periodPayload?.spendLimitUsage) ?? {};
@@ -585,7 +725,6 @@ export async function collectCursorTeamSnapshot(options?: {
   const analyticsPeriod = asRecord(analyticsPayload?.period);
   const teamSpendMap = parseTeamMemberSpend(teamSpendPayload);
 
-  const perUser = await collectPerUserUsage(token, teamId, startMs, endMs);
   const memberById = new Map(members.map((m) => [m.id, m]));
   const users: CursorTeamUserUsage[] = [...perUser.users.values()]
     .map((row): CursorTeamUserUsage => {
@@ -675,7 +814,7 @@ export async function collectCursorTeamSnapshot(options?: {
     teamId,
     teamName,
     viewer: {
-      userId: asNumber(me?.userId),
+      userId: viewerUserId,
       email: asString(me?.email),
       name: [asString(me?.firstName), asString(me?.lastName)]
         .filter(Boolean)
@@ -735,6 +874,10 @@ export async function collectCursorTeamSnapshot(options?: {
           ? analyticsPayload.tabsAcceptedRank
           : null,
       daily,
+    },
+    viewerAnalytics: {
+      daily: viewerDailyUsage(startMs, endMs, perUser.viewerDaily),
+      models: viewerModelUsage(perUser.viewerModels),
     },
     totals,
     source:

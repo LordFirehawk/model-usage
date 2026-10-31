@@ -49,6 +49,28 @@ export type CursorTeamDailyMetric = {
   topModels: Array<{ name: string; count: number }>;
 };
 
+export type CursorViewerDailyUsage = {
+  date: string;
+  events: number;
+  apiCostCents: number;
+  onDemandCostCents: number;
+};
+
+export type CursorViewerModelUsage = {
+  modelId: string;
+  events: number;
+  apiCostCents: number;
+};
+
+export type CursorViewerTodaySnapshot = {
+  scannedAt: string;
+  date: string;
+  teamName: string;
+  userId: number;
+  events: number;
+  apiCostCents: number;
+};
+
 export type CursorTeamSnapshot = {
   scannedAt: string;
   teamId: number;
@@ -95,6 +117,10 @@ export type CursorTeamSnapshot = {
     viewerApplyLinesRank: number | null;
     viewerTabsAcceptedRank: number | null;
     daily: CursorTeamDailyMetric[];
+  };
+  viewerAnalytics: {
+    daily: CursorViewerDailyUsage[];
+    models: CursorViewerModelUsage[];
   };
   totals: {
     eventsScanned: number;
