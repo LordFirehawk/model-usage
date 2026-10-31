@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "selectedProvider": "codex",
+  "selectedProviderName": "Codex",
+  "quotaWindow": "five-hour",
+  "available": true,
+  "selectedWindow": {
+    "id": "primary",
+    "name": "5 hour",
+    "remainingPercent": 89,
+    "resetDescription": "4h 44m"
+  },
+  "refreshedAt": "2026-08-26T10:00:00.000Z",
+  "providers": [
+    {
+      "id": "codex",
+      "displayName": "Codex",
+      "plan": "Plus",
+      "available": true,
+      "source": "local-cli",
+      "lastUpdated": "2026-08-26T10:00:00.000Z",
+      "limits": [
+        {
+          "id": "primary",
+          "name": "5 hour",
+          "remainingPercent": 89,
+          "valueLabel": "89% remaining",
+          "resetDescription": "4h 44m"
+        },
+        {
+          "id": "secondary",
+          "name": "Weekly",
+          "remainingPercent": 21,
+          "valueLabel": "21% remaining"
+        }
+      ]
+    },
+    {
+      "id": "claude",
+      "displayName": "Claude Code",
+      "available": false,
+      "source": "local-cli",
+      "error": "Not signed in",
+      "needsReauth": true,
+      "lastUpdated": "2026-08-26T09:00:00.000Z",
+      "limits": []
+    }
+  ],
+  "ranking": [
+    {
+      "provider": "codex",
+      "displayName": "Codex",
+      "score": 21,
+      "bottleneckLimitName": "Weekly",
+      "available": true
+    },
+    {
+      "provider": "claude",
+      "displayName": "Claude Code",
+      "score": 0,
+      "available": false
+    }
+  ],
+  "freeModels": [
+    {
+      "id": "opencode/glm-4.5",
+      "displayName": "GLM 4.5",
+      "note": "FREE"
+    }
+  ],
+  "rainbowStops": [
+    { "position": 0, "color": "#ef4444" },
+    { "position": 1, "color": "#3b82f6" }
+  ]
+}

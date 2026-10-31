@@ -1,0 +1,29 @@
+{
+  "scannedAt": "2026-10-16T12:00:00.000Z",
+  "org": "Acme",
+  "viewer": {
+    "login": "me",
+    "seat": {
+      "planType": "business",
+      "assignedAt": "2026-01-01T00:00:00Z",
+      "lastActivityAt": "2026-10-16T09:30:00+02:00",
+      "lastActivityEditor": "copilot-cli"
+    }
+  },
+  "period": { "month": "2026-10", "label": "Oct 2026", "start": "2026-10-01T00:00:00.000Z", "end": "2026-11-01T00:00:00.000Z", "daysElapsed": 16, "daysInMonth": 31 },
+  "seats": { "planType": "business", "total": 5, "activeThisCycle": 4, "inactiveThisCycle": 1, "pendingCancellation": 0 },
+  "credits": { "used": 30000.4, "included": 19000, "billed": 11000.4, "pricePerCreditUsd": 0.01 },
+  "spend": { "seatsUsd": 95, "creditsValueUsd": 300.004, "creditsBilledUsd": 110.004, "grossUsd": 395.004, "discountUsd": 190, "netUsd": 205.004, "projectedNetUsd": 512.3456 },
+  "skus": [],
+  "daily": [
+    { "date": "2026-10-01", "credits": 1500.2, "grossUsd": 15.002, "netUsd": 0 },
+    { "date": "2026-10-02", "credits": 2000, "grossUsd": 20, "netUsd": 20 }
+  ],
+  "sources": [
+    { "repository": "coeditor", "credits": 3000, "grossUsd": 30 },
+    { "repository": "", "credits": 500.2, "grossUsd": 5.002 }
+  ],
+  "history": [],
+  "source": "GitHub billing usage API for Acme (gh login me).",
+  "note": "Credits are organisation-wide."
+}

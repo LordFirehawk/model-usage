@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "selectedProvider": "cursor",
+  "selectedProviderName": "Cursor",
+  "quotaWindow": "five-hour",
+  "available": false,
+  "selectedWindow": null,
+  "refreshedAt": "2026-08-26T10:05:00.000Z",
+  "providers": [
+    {
+      "id": "codex",
+      "displayName": "Codex",
+      "available": true,
+      "source": "local-cli",
+      "lastUpdated": "2026-08-26T10:00:00.000Z",
+      "limits": [
+        {
+          "id": "primary",
+          "name": "5 hour",
+          "remainingPercent": 50,
+          "valueLabel": "50% remaining"
+        }
+      ]
+    },
+    {
+      "id": "claude",
+      "displayName": "Claude Code",
+      "available": true,
+      "source": "local-cli",
+      "lastUpdated": "2026-08-26T10:00:00.000Z",
+      "limits": [
+        {
+          "id": "five_hour",
+          "name": "Current session",
+          "remainingPercent": 73,
+          "valueLabel": "73% remaining"
+        }
+      ]
+    },
+    {
+      "id": "antigravity",
+      "displayName": "Antigravity",
+      "available": false,
+      "source": "local-cli",
+      "lastUpdated": "2026-08-26T10:00:00.000Z",
+      "limits": []
+    },
+    {
+      "id": "cursor",
+      "displayName": "Cursor",
+      "plan": "Pro",
+      "available": true,
+      "source": "local-cli",
+      "lastUpdated": "2026-08-26T10:05:00.000Z",
+      "limits": [
+        {
+          "id": "on-demand",
+          "name": "On-demand",
+          "remainingPercent": null,
+          "valueLabel": "$12.40 remaining"
+        }
+      ]
+    }
+  ],
+  "ranking": [
+    {
+      "provider": "cursor",
+      "displayName": "Cursor",
+      "score": 0,
+      "available": false
+    }
+  ],
+  "freeModels": [],
+  "rainbowStops": []
+}

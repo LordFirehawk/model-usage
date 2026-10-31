@@ -7,9 +7,10 @@ Model Usage keeps collection, quota-window selection, rounding, and machine pref
 ```http
 GET http://127.0.0.1:3999/api/tray
 GET http://127.0.0.1:3999/api/tray?live=1
+GET http://127.0.0.1:3999/api/tray?live=1&refreshZen=1
 ```
 
-The cached request is inexpensive and suitable for opening a panel. `live=1` refreshes providers and can take up to 90 seconds. Every platform client runs this live sync on startup and every 30 seconds; clients allow only one sync at a time, so a slow refresh skips overlapping timer ticks. Provider rate-limit cooldowns still take precedence over forced syncs, and tray syncs do not refetch the OpenCode Zen catalog on every tick.
+The cached request is inexpensive and suitable for opening a panel. `live=1` refreshes providers and can take up to 90 seconds. `refreshZen=1` also refreshes the OpenCode Zen catalog when combined with `live=1`; the Mac Free tab uses this for manual refresh. Every platform client runs provider sync on startup and every 30 seconds. Provider rate-limit cooldowns still take precedence over forced syncs, and background tray syncs do not refetch the OpenCode Zen catalog on every tick.
 
 Headline fields:
 
@@ -30,6 +31,8 @@ Headline fields:
 ```
 
 The payload also contains normalized `providers`, `ranking`, `freeModels`, and the ten canonical `rainbowStops`. Clients must reject unknown schema versions rather than guessing.
+
+The Mac popover adds a Work tab by calling `GET /api/work/cursor` (refresh uses `?force=1`). That is a second endpoint. Do not bump tray `schemaVersion` to carry team spend. Work itself splits Me (the signed-in Cursor member only) from Team (plan, pool, top spenders).
 
 For Codex, the headline selects `primary`; for Claude it selects `five_hour`; for Antigravity it selects `gemini-5h`; and for Cursor it selects `included-total`, because Cursor does not report a five-hour limit. Other limits remain available in provider details but do not drive the menu-bar percentage.
 
@@ -70,7 +73,7 @@ Windows and macOS do not expose a universal system-wide coding-agent preference,
 | Omarchy | Quickshell bar widget + `KeyboardPanel` | [`platforms/omarchy`](../platforms/omarchy) |
 | Ubuntu GNOME | GNOME Shell status-area extension | [`platforms/ubuntu-gnome`](../platforms/ubuntu-gnome) |
 | Windows | WPF + Win32 `NotifyIcon` | [`platforms/windows`](../platforms/windows) |
-| macOS | AppKit `NSStatusItem` + `NSPopover`, SwiftUI content | [`platforms/macos`](../platforms/macos) |
+| macOS | AppKit `NSStatusItem` + `NSPopover`, SwiftUI content. Personal/Work, then Me/Team. Work uses `GET /api/work/cursor`, not tray schema 2. Menu-bar percent is tinted by remaining. | [`platforms/macos`](../platforms/macos) |
 | Electron | Cross-platform `Tray` + sandboxed `BrowserWindow` fallback | [`platforms/electron`](../platforms/electron) |
 
 All clients:

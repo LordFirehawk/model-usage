@@ -39,12 +39,16 @@ const clients = [
   },
   {
     name: "macOS",
-    paths: ["platforms/macos/Sources/ModelUsageMenu/main.swift"],
+    paths: [
+      "platforms/macos/Sources/ModelUsageMenuCore/Session.swift",
+      "platforms/macos/Sources/ModelUsageMenuCore/Loopback.swift",
+    ],
     required: [
       "withTimeInterval: 30",
-      "load(live: true)",
-      "guard !loading else { return }",
-      "resetSuffix",
+      "personal.load(.live)",
+      "?live=1",
+      "guard inFlight.insert(mode).inserted else { return }",
+      "resetDescription",
     ],
   },
   {
