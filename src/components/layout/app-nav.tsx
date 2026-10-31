@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 
 const links = [
   { href: "/", label: "Dashboard" },
-  { href: "/work/cursor", label: "Cursor" },
+  { href: "/work/cursor", label: "Work" },
   { href: "/pi-agents", label: "PI Agents" },
   { href: "/history", label: "History" },
   { href: "/settings", label: "Settings" },

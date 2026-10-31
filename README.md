@@ -47,6 +47,13 @@ The Cursor team page is also optional. On a machine without the matching
 Cursor IDE work profile it shows an unavailable message and does not affect the
 main dashboard.
 
+The Work page also has a GitHub Copilot section. It reads the organisation's
+Copilot billing (AI credits used, what they are worth at $0.01 each, seats, the
+month total so far and a month-end projection) through your `gh` login, so it
+needs `gh auth login` with an org admin account. Set `AI_USAGE_COPILOT_ORG` to
+pick the organisation; otherwise the first org you administer with Copilot
+seats is used. Credits are org-wide: GitHub does not report them per member.
+
 Each machine creates its own `data/usage.sqlite`. Copy that file separately
 only if you also want to transfer existing history; otherwise the new machine
 starts with an empty local history.

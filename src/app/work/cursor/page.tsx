@@ -17,6 +17,8 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { Progress } from "@/components/ui/progress";
+import { CopilotSection } from "@/components/work/copilot-section";
+import { StatCard } from "@/components/work/stat-card";
 import type { CursorTeamSnapshot, CursorTeamUserUsage } from "@/lib/cursor-team/types";
 
 const STORAGE_KEY = "cursor_work_expanded_users";
@@ -71,32 +73,6 @@ function getCapacitySubtextClass(percent: number): string {
   if (percent >= 40) return "text-yellow-400 font-medium";
   if (percent >= 20) return "text-orange-400 font-medium";
   return "text-rose-400 font-medium";
-}
-
-function StatCard({
-  label,
-  value,
-  hint,
-}: {
-  label: string;
-  value: string;
-  hint?: string;
-}): React.JSX.Element {
-  return (
-    <Card className="border-border/70 bg-card/80">
-      <CardHeader className="p-3.5 pb-1">
-        <CardDescription className="text-xs">{label}</CardDescription>
-        <CardTitle className="font-heading text-xl tabular-nums">
-          {value}
-        </CardTitle>
-      </CardHeader>
-      {hint ? (
-        <CardContent className="p-3.5 pt-1">
-          <p className="text-[11px] text-muted-foreground">{hint}</p>
-        </CardContent>
-      ) : null}
-    </Card>
-  );
 }
 
 const UserRow = memo(function UserRow({
@@ -330,7 +306,7 @@ export default function WorkCursorPage(): React.JSX.Element {
           </h2>
           <p className="text-xs text-muted-foreground">
             Team usage from your Cursor login — members, spend, models,
-            and activity.
+            and activity. GitHub Copilot spend is below.
           </p>
         </div>
         <Button
@@ -566,6 +542,10 @@ export default function WorkCursorPage(): React.JSX.Element {
           <p className="text-xs text-muted-foreground">{snapshot.source}</p>
         </>
       ) : null}
+
+      <div className="border-t border-border/70 pt-4">
+        <CopilotSection />
+      </div>
     </div>
   );
 }
