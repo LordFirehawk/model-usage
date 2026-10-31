@@ -590,6 +590,7 @@ function prettyQuotaKey(key: string): string {
   const map: Record<string, string> = {
     "gemini-5h": "Gemini 5 hour",
     "gemini-weekly": "Gemini weekly",
+    "gemini-argon-wtu-weekly": "Gemini 4 Argon weekly",
     "3p-5h": "Claude + GPT 5 hour",
     "3p-weekly": "Claude + GPT weekly",
   };

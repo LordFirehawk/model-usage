@@ -361,7 +361,8 @@ async function postCloudCode(
       Authorization: `Bearer ${accessToken}`,
       "Content-Type": "application/json",
       Accept: "application/json",
-      "User-Agent": "antigravity",
+      // Cloud Code requires a versioned CLI product token for the full quota catalog.
+      "User-Agent": "antigravity/cli/1.2.14",
     },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(15_000),

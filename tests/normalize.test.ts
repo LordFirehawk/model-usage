@@ -63,6 +63,33 @@ describe("normalizeGetUserStatus", () => {
 });
 
 describe("normalizeRetrieveUserQuotaSummary", () => {
+  it("keeps Argon's weekly quota separate from the shared Gemini limits", () => {
+    const usage = normalizeRetrieveUserQuotaSummary({
+      groups: [
+        ...antigravityQuotaSummary.groups,
+        {
+          displayName: "Gemini 4 Argon",
+          buckets: [{
+            bucketId: "gemini-argon-wtu-weekly",
+            window: "weekly",
+            remainingFraction: 0.55684304,
+            resetTime: "2026-10-24T12:38:55Z",
+          }],
+        },
+      ],
+    });
+
+    expect(usage.limits.find((limit) => limit.id === "gemini-argon-wtu-weekly"))
+      .toMatchObject({
+        name: "Gemini 4 Argon weekly",
+        remainingPercent: 55.7,
+        resetsAt: "2026-10-24T12:38:55.000Z",
+      });
+    expect(usage.limits.find((limit) => limit.id === "gemini-weekly")?.remainingPercent)
+      .toBe(83);
+    expect(usage.limits).toHaveLength(5);
+  });
+
   it("maps Gemini and Claude+GPT weekly/5h buckets from Cloud Code", () => {
     const usage = normalizeRetrieveUserQuotaSummary(
       antigravityQuotaSummary,
