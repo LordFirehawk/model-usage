@@ -26,7 +26,16 @@ pnpm install
 pnpm dev
 ```
 
-Open [http://127.0.0.1:3999](http://127.0.0.1:3999).
+`pnpm dev` listens on [http://127.0.0.1:3998](http://127.0.0.1:3998) so it does not collide with the production/login server on port **3999**.
+
+Production-style local API (also what the macOS LaunchAgent runs after `platforms/macos/install-service.sh`):
+
+```bash
+pnpm build
+pnpm start
+```
+
+Open [http://127.0.0.1:3999](http://127.0.0.1:3999) for the login/production server.
 
 Provider integrations are optional per machine. The dashboard still starts
 when Codex, Claude Code, Antigravity, Cursor, `pi`, their credentials, or their
@@ -41,13 +50,6 @@ main dashboard.
 Each machine creates its own `data/usage.sqlite`. Copy that file separately
 only if you also want to transfer existing history; otherwise the new machine
 starts with an empty local history.
-
-Production-style local start:
-
-```bash
-pnpm build
-pnpm start
-```
 
 ## Privacy
 

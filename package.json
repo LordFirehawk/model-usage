@@ -9,7 +9,7 @@
   },
   "scripts": {
     "preinstall": "node ./scripts/ensure-pnpm.cjs",
-    "dev": "next dev --hostname 127.0.0.1 --port 3999",
+    "dev": "next dev --hostname 127.0.0.1 --port 3998",
     "build": "next build",
     "start": "next start --hostname 127.0.0.1 --port 3999",
     "lint": "eslint",
