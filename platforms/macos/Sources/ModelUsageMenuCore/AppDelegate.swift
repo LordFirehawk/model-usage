@@ -18,92 +18,138 @@ private final class AppDelegateBox {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+    private struct MenuBarPresentation: Equatable {
+        let title: MenuBarTitle
+        let ink: MenuBarInk
+        let backdrop: MenuBarBackdrop?
+        let height: CGFloat
+    }
+
     private let session = Session(client: LoopbackClient(base: URL(string: "http://127.0.0.1:3999")!))
-    private var statusItem: NSStatusItem!
-    private let popover = NSPopover()
+    private(set) var statusItem: NSStatusItem?
+    let popover = NSPopover()
     private var titleSink: AnyCancellable?
+    private var outsideClickMonitor: Any?
+    private var lastPresentation: MenuBarPresentation?
+    private var appearanceObservation: NSKeyValueObservation?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        if let button = statusItem.button {
-            let image = ProviderIcon.fallback()
-            button.image = image
-            button.imagePosition = .imageLeading
-            button.alignment = .left
-            button.title = "—"
-            button.target = self
-            button.action = #selector(statusItemClicked)
-            button.sendAction(on: [.leftMouseUp, .otherMouseUp])
-        }
-
         popover.behavior = .transient
+        popover.delegate = self
         popover.animates = true
-        popover.contentSize = NSSize(width: 480, height: 690)
+        popover.contentSize = NSSize(width: PopoverSize.width, height: PopoverSize.height)
         popover.contentViewController = NSHostingController(rootView: PopoverView(session: session))
 
-        let titleValues = Publishers.CombineLatest3(
-            session.personal.$state,
-            session.workDailyValue.$state,
-            session.$menuBarSource
-        )
-        titleSink = Publishers.CombineLatest(titleValues, session.$menuBarInk)
-            .sink { [weak self] values, _ in
-                let (personal, work, source) = values
-                let title = source == .personal ? MenuBarTitle(personal) : MenuBarTitle(work: work)
-                self?.applyMenuBar(title)
+        let feeds = Publishers.CombineLatest3(session.personal.$state, session.work.$state, session.workDailyValue.$state)
+        let settings = Publishers.CombineLatest4(session.$menuBarSource, session.$menuBarInk, session.$now, session.$pendingMenuBarPins)
+        titleSink = Publishers.CombineLatest3(feeds, settings, session.$menuBarBackdrop)
+            .sink { [weak self] feeds, settings, backdrop in
+                guard let self else { return }
+                let (personal, work, daily) = feeds
+                let (source, ink, now, pendingPins) = settings
+                let pins = pendingPins ?? personal.value?.menuBarPins
+                let titles = pins.map { pins in
+                    pins.map { MenuBarTitle(pin: $0, personal: personal, work: work, daily: daily, now: now) }
+                } ?? [source == .personal ? MenuBarTitle(personal) : MenuBarTitle(work: daily)]
+                self.applyMenuBars(titles, ink: ink, showsBackdrop: backdrop)
             }
         session.startBackgroundSync()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         session.stopBackgroundSync()
+        removeOutsideClickMonitor()
+        popover.performClose(nil)
+        if let statusItem { NSStatusBar.system.removeStatusItem(statusItem) }
+        statusItem = nil
+        lastPresentation = nil
     }
 
-    @objc private func statusItemClicked() {
-        guard let event = NSApp.currentEvent else { return }
-        if event.type == .otherMouseUp || event.buttonNumber == 2 {
+    func applicationDidResignActive(_ notification: Notification) {
+        popover.performClose(nil)
+    }
+
+    func popoverDidShow(_ notification: Notification) {
+        guard outsideClickMonitor == nil else { return }
+        outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        ) { [weak self] _ in
+            self?.popover.performClose(nil)
+        }
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        removeOutsideClickMonitor()
+    }
+
+    private func removeOutsideClickMonitor() {
+        if let outsideClickMonitor { NSEvent.removeMonitor(outsideClickMonitor) }
+        outsideClickMonitor = nil
+    }
+
+    @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
+        if let event = NSApp.currentEvent,
+           event.type == .otherMouseUp || event.buttonNumber == 2 {
             session.open(.dashboard)
             return
         }
-        togglePopover()
+        togglePopover(from: sender)
     }
 
-    private func applyMenuBar(_ title: MenuBarTitle) {
-        guard let button = statusItem.button else { return }
-        let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
-        button.font = font
-        button.toolTip = title.tooltip
-        let symbol = ProviderIcon.image(for: title.providerID)
+    func applyMenuBars(_ titles: [MenuBarTitle]) {
+        applyMenuBars(titles, ink: session.menuBarInk, showsBackdrop: session.menuBarBackdrop)
+    }
 
-        switch session.menuBarInk {
-        case .automatic:
-            button.attributedTitle = NSAttributedString(string: "")
-            button.title = title.title
-            symbol?.isTemplate = true
-            button.image = symbol
-            button.contentTintColor = nil
-        case .custom(let hex):
-            let color = nsColor(hex: hex)
-            button.attributedTitle = NSAttributedString(
-                string: title.title,
-                attributes: [
-                    .foregroundColor: color,
-                    .font: font,
-                ]
-            )
-            let tinted = ProviderIcon.tint(symbol, with: color)
-            button.image = tinted
-            button.contentTintColor = color
+    private func applyMenuBars(_ titles: [MenuBarTitle], ink: MenuBarInk, showsBackdrop: Bool) {
+        if statusItem == nil {
+            let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+            item.button?.target = self
+            item.button?.action = #selector(statusItemClicked(_:))
+            item.button?.sendAction(on: [.leftMouseUp, .otherMouseUp])
+            item.button?.imagePosition = .imageOnly
+            item.button?.imageScaling = .scaleNone
+            // The menu bar flips between light and dark text as the wallpaper changes; redraw the backdrop then.
+            appearanceObservation = item.button?.observe(\.effectiveAppearance) { [weak self] _, _ in
+                Task { @MainActor in
+                    guard let self, let item = self.statusItem, let presentation = self.lastPresentation,
+                          presentation.backdrop != nil else { return }
+                    self.applyMenuBar(presentation.title, ink: presentation.ink, showsBackdrop: true, to: item)
+                }
+            }
+            statusItem = item
         }
+        guard let statusItem else { return }
+        applyMenuBar(MenuBarTitle.combined(titles), ink: ink, showsBackdrop: showsBackdrop, to: statusItem)
     }
 
-    private func togglePopover() {
-        guard let button = statusItem.button else { return }
+    private func applyMenuBar(_ title: MenuBarTitle, ink menuBarInk: MenuBarInk, showsBackdrop: Bool, to item: NSStatusItem) {
+        guard let button = item.button else { return }
+        let height = NSStatusBar.system.thickness
+        let backdrop = showsBackdrop ? MenuBarBackdrop(appearance: button.effectiveAppearance) : nil
+        let presentation = MenuBarPresentation(title: title, ink: menuBarInk, backdrop: backdrop, height: height)
+        guard presentation != lastPresentation else { return }
+        lastPresentation = presentation
+
+        let display = MenuBarDisplay(title: title, height: height)
+        let ink: NSColor?
+        switch menuBarInk {
+        case .automatic: ink = nil
+        case .custom(let hex): ink = nsColor(hex: hex)
+        }
+        button.toolTip = title.tooltip
+        button.setAccessibilityLabel(title.tooltip)
+        item.length = display.size.width + 4
+        button.image = display.image(providerID: title.providerID, ink: ink, backdrop: backdrop)
+        button.contentTintColor = ink
+    }
+
+    private func togglePopover(from button: NSStatusBarButton) {
         if popover.isShown {
             popover.performClose(nil)
         } else {
             session.popoverDidOpen()
+            NSApp.activate(ignoringOtherApps: true)
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
         }

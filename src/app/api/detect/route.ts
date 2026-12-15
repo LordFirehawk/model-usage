@@ -25,6 +25,8 @@ export async function GET(): Promise<NextResponse> {
       "Claude uses status-line ingest only",
       "Antigravity uses CLI Keychain OAuth retrieveUserQuotaSummary; email/name are never stored in snapshots",
       "Cursor uses live DashboardService Spending when signed in (manual fallback)",
+      "Qwen estimates credits from local Qwen Code logs",
+      "Muse uses local CLI `muse usage --json` allowance",
     ],
   });
 }

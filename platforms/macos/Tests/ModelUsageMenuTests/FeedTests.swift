@@ -203,6 +203,10 @@ enum ProviderIconCases {
         try expect(antigravity != nil, "expected antigravity image")
         try expect(antigravity?.isTemplate == true, "expected antigravity image template")
 
+        let muse = ProviderIcon.image(for: "muse")
+        try expect(muse != nil, "expected muse image")
+        try expect(muse?.isTemplate == true, "expected muse image template")
+
         let fallback = ProviderIcon.image(for: "unknown-provider")
         try expect(fallback != nil, "expected fallback image")
         try expect(fallback?.isTemplate == true, "expected fallback image template")
@@ -461,4 +465,137 @@ private func isolatedDefaults(_ name: String) -> UserDefaults {
     let defaults = UserDefaults(suiteName: suite)!
     defaults.removePersistentDomain(forName: suite)
     return defaults
+}
+
+enum PinnedMenuBarCases {
+    static func providerSpecificWindows() throws {
+        var json = try JSONSerialization.jsonObject(with: fixtureData("tray-happy")) as! [String: Any]
+        let cases: [(MenuBarPin, String, Int)] = [
+            (.antigravity, "gemini-5h", 71), (.antigravityWeekly, "gemini-weekly", 42),
+            (.codexWeekly, "secondary", 80), (.claudeWeekly, "seven_day", 30),
+            (.googleGPTWeekly, "3p-weekly", 20), (.cursorWeekly, "cursor-models", 85),
+            (.googleGPT, "3p-5h", 63), (.cursor, "cursor-models", 85), (.cursorAPI, "api-models", 27),
+        ]
+        json["providers"] = ["codex", "claude", "antigravity", "cursor"].map { provider in
+            ["id": provider, "displayName": provider, "available": true, "source": "local-cli",
+             "lastUpdated": "2026-08-26T10:00:00.000Z",
+             "limits": cases.filter { $0.0.providerID == provider }.map { pin, id, percent in
+                 ["id": id, "name": pin.title, "remainingPercent": percent,
+                  "valueLabel": "remaining", "resetsAt": pin == .antigravityWeekly ? "2026-09-02T10:00:00.000Z" : "2026-08-26T15:00:00.000Z"] as [String: Any]
+             }] as [String: Any]
+        }
+        for (pin, _, percent) in cases {
+            json["menuBarPins"] = [pin.rawValue]
+            let value = try LoopbackClient.parsePersonal(JSONSerialization.data(withJSONObject: json), receivedAt: iso("2026-08-26T10:00:00.000Z"))
+            try expectEqual(value.menuBarPins, [pin])
+            let title = MenuBarTitle(pin: pin, personal: .current(value), work: .connecting, daily: .connecting, now: iso("2026-08-26T10:00:00.000Z"))
+            try expect(title.title.contains("\(percent)%"), "must select the pool for \(pin)")
+            try expect(title.tooltip.contains(pin.title), "must identify model and window")
+            if pin == .antigravityWeekly { try expect(title.title.contains("7d 0h"), "Gemini uses weekly reset") }
+        }
+    }
+
+    static func personalPinsKeepCountdown() throws {
+        var json = try JSONSerialization.jsonObject(with: fixtureData("tray-happy")) as! [String: Any]
+        json["menuBarPins"] = ["personal:codex", "work:cursor"]
+        var providers = json["providers"] as! [[String: Any]]
+        var limits = providers[0]["limits"] as! [[String: Any]]
+        limits[0]["resetsAt"] = "2026-08-26T15:00:00.000Z"
+        providers[0]["limits"] = limits
+        json["providers"] = providers
+        let value = try LoopbackClient.parsePersonal(JSONSerialization.data(withJSONObject: json), receivedAt: iso("2026-08-26T10:00:00.000Z"))
+        try expectEqual(value.menuBarPins, [.codex, .workCursor])
+        let title = MenuBarTitle(pin: .codex, personal: .current(value), work: .connecting, daily: .connecting, now: iso("2026-08-26T10:00:00.000Z"))
+        try expect(title.title.contains("5h 0m"), "pin must retain a ticking reset countdown")
+        try expect(title.tooltip.contains("Personal"), "tooltip identifies account context")
+        let later = MenuBarTitle(pin: .codex, personal: .current(value), work: .connecting, daily: .connecting, now: iso("2026-08-26T10:01:00.000Z"))
+        try expect(later.title.contains("4h 59m"), "countdown must tick without refetching")
+        let work = MenuBarTitle(pin: .workCursor, personal: .current(value), work: .connecting, daily: .connecting, now: Date())
+        try expectEqual(work.title, "—")
+        try expect(work.tooltip.contains("Work"), "work failure must not show personal quota")
+    }
+}
+
+@MainActor
+enum TrayPinSelectionCases {
+    static func savesAndUpdatesWithoutBrowser() async throws {
+        actor Saved {
+            var pins: [MenuBarPin] = []
+            func write(_ value: [MenuBarPin]) { pins = value }
+            func read() -> [MenuBarPin] { pins }
+        }
+        let saved = Saved()
+        let value = try LoopbackClient.parsePersonal(try fixtureData("tray-happy"), receivedAt: Date())
+        let session = Session(client: LoopbackClient(
+            base: URL(string: "http://127.0.0.1:3999")!,
+            personal: { _ in value }, work: { _ in throw FeedError.unreachable },
+            savePins: { pins, _ in await saved.write(pins) }
+        ), defaults: isolatedDefaults("tray-pins-save"))
+        session.personal.load(.cached)
+        try await waitUntil { session.personal.state.value != nil }
+        session.setMenuBarPin(.workCursor, at: 1)
+        try await waitUntil { !session.savingMenuBarPins }
+        try expectEqual(await saved.read(), [.codex, .workCursor])
+        try expectEqual(session.menuBarPins, [.codex, .workCursor])
+        session.setMenuBarPin(nil, at: 1)
+        try await waitUntil { !session.savingMenuBarPins }
+        try expectEqual(await saved.read(), [.codex])
+        try expectEqual(session.menuBarPins, [.codex])
+        session.setMenuBarPin(.claude, at: 0)
+        try await waitUntil { !session.savingMenuBarPins }
+        try expectEqual(session.menuBarPins, [.claude])
+    }
+
+    static func upToFourStayContiguous() async throws {
+        actor Saved {
+            var pins: [[MenuBarPin]] = []
+            func write(_ value: [MenuBarPin]) { pins.append(value) }
+            func last() -> [MenuBarPin]? { pins.last }
+        }
+        let saved = Saved()
+        let value = try LoopbackClient.parsePersonal(try fixtureData("tray-happy"), receivedAt: Date())
+        let session = Session(client: LoopbackClient(
+            base: URL(string: "http://127.0.0.1:3999")!,
+            personal: { _ in value }, work: { _ in throw FeedError.unreachable },
+            savePins: { pins, _ in await saved.write(pins) }
+        ), defaults: isolatedDefaults("tray-pins-four"))
+        session.personal.load(.cached)
+        try await waitUntil { session.personal.state.value != nil }
+        func set(_ pin: MenuBarPin?, _ index: Int) async throws {
+            session.setMenuBarPin(pin, at: index)
+            try await waitUntil { !session.savingMenuBarPins }
+        }
+        try await set(.claude, 1)
+        try await set(.codexWeekly, 2)
+        try await set(.antigravity, 3)
+        try expectEqual(session.menuBarPins, [.codex, .claude, .codexWeekly, .antigravity])
+        try expectEqual(await saved.last(), [.codex, .claude, .codexWeekly, .antigravity])
+        try await set(.claudeWeekly, 4)
+        try expectEqual(session.menuBarPins.count, 4)
+        try await set(.codex, 3)
+        try expectEqual(session.menuBarPins, [.codex, .claude, .codexWeekly, .antigravity])
+        try await set(nil, 1)
+        try expectEqual(session.menuBarPins, [.codex, .codexWeekly, .antigravity])
+        try await set(.claudeWeekly, 0)
+        try expectEqual(session.menuBarPins, [.claudeWeekly, .codexWeekly, .antigravity])
+        try await set(nil, 2)
+        try await set(nil, 1)
+        try expectEqual(session.menuBarPins, [.claudeWeekly])
+        try await set(.claude, 2)
+        try expectEqual(session.menuBarPins, [.claudeWeekly])
+        try await set(nil, 0)
+        try expectEqual(session.menuBarPins, [.claudeWeekly])
+    }
+
+    static func failureKeepsExistingChoices() async throws {
+        let session = Session(client: LoopbackClient(
+            base: URL(string: "http://127.0.0.1:3999")!,
+            personal: { _ in throw FeedError.unreachable }, work: { _ in throw FeedError.unreachable },
+            savePins: { _, _ in throw FeedError.unreachable }
+        ), defaults: isolatedDefaults("tray-pins-error"))
+        session.setMenuBarPin(.claude, at: 0)
+        try await waitUntil { !session.savingMenuBarPins }
+        try expectEqual(session.menuBarPins, [.codex])
+        try expect(session.menuBarPinsError != nil, "failed saves must explain how to retry")
+    }
 }

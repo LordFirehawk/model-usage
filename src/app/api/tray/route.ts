@@ -28,7 +28,7 @@ export async function GET(request: Request): Promise<NextResponse> {
     override: url.searchParams.get("provider"),
   });
 
-  return NextResponse.json(buildTrayPayload(dashboard, selectedProvider));
+  return NextResponse.json({ ...buildTrayPayload(dashboard, selectedProvider), menuBarPins: preferences.menuBarPins });
 }
 
 export async function PUT(request: Request): Promise<NextResponse> {
@@ -47,7 +47,7 @@ export async function PUT(request: Request): Promise<NextResponse> {
     );
   }
 
-  const preferences = writeTrayPreferences(parsed.data);
+  const preferences = writeTrayPreferences({ ...readTrayPreferences(), ...parsed.data });
   return NextResponse.json({
     preferences,
     selectedProvider: resolveTrayProvider(preferences),

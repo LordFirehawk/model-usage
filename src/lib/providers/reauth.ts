@@ -1,6 +1,7 @@
 import type { ProviderId } from "@/lib/types";
 import { startClaudeReauth } from "@/lib/providers/claude";
 import { startCodexReauth } from "@/lib/providers/codex";
+import { startMuseReauth } from "@/lib/providers/muse";
 import { PERSONAL_ACCOUNT_LABEL } from "@/lib/personal-account";
 import { runCommand, which } from "@/lib/process";
 
@@ -155,6 +156,10 @@ export async function startProviderReauth(
       return startCursorCliReauth();
     case "antigravity":
       return startAntigravityReauth();
+    case "muse":
+      return startMuseReauth();
+    case "qwen":
+      return { ok: false, message: "Qwen usage is estimated from local logs and does not require re-authentication." };
     default: {
       const _exhaustive: never = provider;
       return {

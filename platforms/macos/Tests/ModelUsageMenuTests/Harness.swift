@@ -85,6 +85,16 @@ enum ModelUsageMenuCoreTests {
         await run("feed two lives do not overlap") { try await FeedCases.twoLivesDoNotOverlap() }
         await run("feed cached overlaps live") { try await FeedCases.cachedOverlapsLive() }
 
+        await run("tray choices save automatically") { try await TrayPinSelectionCases.savesAndUpdatesWithoutBrowser() }
+        await run("tray choices survive save failure") { try await TrayPinSelectionCases.failureKeepsExistingChoices() }
+        await run("provider-specific menu bar windows") { try PinnedMenuBarCases.providerSpecificWindows() }
+        await run("tray choices hold up to four") { try await TrayPinSelectionCases.upToFourStayContiguous() }
+        await run("menu bar 1-2 indicators stack") { try MenuBarColumnCases.oneAndTwoStackInOneColumn() }
+        await run("menu bar 3 indicators add a column") { try MenuBarColumnCases.threeAddsASecondCompactColumn() }
+        await run("menu bar 4 indicators fill two columns") { try MenuBarColumnCases.fourFillsBothColumns() }
+        await run("menu bar compact labels from pins") { try MenuBarColumnCases.compactLabelsComeFromPins() }
+        await run("menu bar compact reset") { try MenuBarColumnCases.compactReset() }
+        await run("pinned menu bar countdown") { try PinnedMenuBarCases.personalPinsKeepCountdown() }
         await run("menu bar connecting") { try MenuBarCases.connecting() }
         await run("menu bar offline") { try MenuBarCases.offline() }
         await run("menu bar capacity") { try MenuBarCases.capacity() }
@@ -93,6 +103,14 @@ enum ModelUsageMenuCoreTests {
         await run("menu bar work daily value") { try MenuBarCases.workDailyValue() }
         await run("capacity tint bands") { try MenuBarCases.capacityTintBands() }
         await run("menu bar ink parse") { try MenuBarCases.menuBarInkParse() }
+
+        await run("provider rows full set") { try ProviderRowCases.fullSet() }
+        await run("provider rows order independent") { try ProviderRowCases.orderIndependent() }
+        await run("retired providers hidden") { try ProviderRowCases.retiredProvidersHidden() }
+        await run("provider rows missing partner") { try ProviderRowCases.missingPartnerTakesFullRow() }
+        await run("provider rows unknown id") { try ProviderRowCases.unknownIDAppendedFullWidth() }
+        await run("provider rows empty") { try ProviderRowCases.emptyList() }
+        await run("personal gauge layout") { try ProviderRowCases.personalGaugeLayout() }
 
         await run("provider icons") { try ProviderIconCases.providerIcons() }
         await run("provider icon tinting") { try ProviderIconCases.tinting() }

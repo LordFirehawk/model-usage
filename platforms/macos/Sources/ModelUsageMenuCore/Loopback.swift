@@ -8,10 +8,12 @@ public struct LoopbackClient: Sendable {
     private let personalFetch: @Sendable (FetchMode) async throws -> PersonalCapacity
     private let workFetch: @Sendable (FetchMode) async throws -> WorkCapacity
     private let workDailyValueFetch: @Sendable (FetchMode) async throws -> WorkDailyValue
+    private let pinsSave: (@Sendable ([MenuBarPin], String) async throws -> Void)?
     private let copilotFetch: @Sendable (FetchMode) async throws -> CopilotCapacity
 
     public init(base: URL) {
         self.base = base
+        pinsSave = nil
         personalFetch = { mode in
             try await LoopbackClient.fetchPersonal(base: base, mode: mode)
         }
@@ -31,10 +33,12 @@ public struct LoopbackClient: Sendable {
         personal: @escaping @Sendable (FetchMode) async throws -> PersonalCapacity,
         work: @escaping @Sendable (FetchMode) async throws -> WorkCapacity,
         workDailyValue: (@Sendable (FetchMode) async throws -> WorkDailyValue)? = nil,
-        copilot: (@Sendable (FetchMode) async throws -> CopilotCapacity)? = nil
+        copilot: (@Sendable (FetchMode) async throws -> CopilotCapacity)? = nil,
+        savePins: (@Sendable ([MenuBarPin], String) async throws -> Void)? = nil
     ) {
         self.base = base
         personalFetch = personal
+        pinsSave = savePins
         workFetch = work
         copilotFetch = copilot ?? { _ in throw FeedError.unreachable }
         workDailyValueFetch = workDailyValue ?? { mode in
@@ -69,13 +73,17 @@ public struct LoopbackClient: Sendable {
         try await copilotFetch(mode)
     }
 
-    public func selectProvider(_ providerID: String) async throws {
+    public func selectProvider(_ providerID: String, menuBarPins: [MenuBarPin]? = nil) async throws {
+        if let menuBarPins, let pinsSave {
+            try await pinsSave(menuBarPins, providerID)
+            return
+        }
         var request = URLRequest(url: base.appendingPathComponent("api/tray"))
         request.httpMethod = "PUT"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.timeoutInterval = 12
         request.httpBody = try JSONEncoder().encode(
-            TrayPreferenceWire(mode: "fixed", provider: providerID, quotaWindow: "five-hour")
+            TrayPreferenceWire(mode: "fixed", provider: providerID, quotaWindow: "five-hour", menuBarPins: menuBarPins)
         )
         do {
             let (data, response) = try await Self.session.data(for: request)
@@ -280,6 +288,8 @@ public struct LoopbackClient: Sendable {
 
 private struct TrayWire: Decodable {
     let schemaVersion: Int
+    /// Raw strings, so a pin this build does not know yet is dropped instead of failing the whole payload.
+    let menuBarPins: [String]?
     let selectedProvider: String
     let selectedProviderName: String
     let available: Bool
@@ -292,6 +302,7 @@ private struct TrayWire: Decodable {
     struct Window: Decodable {
         let remainingPercent: Double
         let resetDescription: String?
+        let resetsAt: String?
     }
 
     struct LimitWire: Decodable {
@@ -300,15 +311,22 @@ private struct TrayWire: Decodable {
         let remainingPercent: Double?
         let valueLabel: String
         let resetDescription: String?
+        let resetsAt: String?
     }
 
     struct ProviderWire: Decodable {
+        struct ResetWire: Decodable {
+            let count: Int
+            let expiries: [String]
+        }
+        let manualResets: ResetWire?
         let id: String
         let displayName: String
         let plan: String?
         let available: Bool
         let error: String?
         let needsReauth: Bool?
+        let source: String?
         let lastUpdated: String
         let limits: [LimitWire]
     }
@@ -341,7 +359,12 @@ private struct TrayWire: Decodable {
         } else {
             headline = .unavailable(provider: selectedProviderName)
         }
+        let knownPins = menuBarPins.map { raw in
+            var seen = Set<MenuBarPin>()
+            return raw.compactMap(MenuBarPin.init(rawValue:)).filter { seen.insert($0).inserted }
+        }
         return PersonalCapacity(
+            menuBarPins: knownPins.flatMap { $0.isEmpty ? nil : Array($0.prefix(MenuBarPin.maximumCount)) },
             selectedProviderID: selectedProvider,
             headline: headline,
             providers: providers.map { $0.toDomain(receivedAt: receivedAt) },
@@ -359,7 +382,7 @@ private extension TrayWire.ProviderWire {
         let status: ProviderStatus
         if needsReauth == true {
             status = .needsReauth
-        } else if available {
+        } else if available && error == nil {
             status = .connected
         } else {
             status = .unavailable(reason: error)
@@ -375,10 +398,13 @@ private extension TrayWire.ProviderWire {
                     name: limit.name,
                     remaining: limit.remainingPercent.map(Percent.init(clamping:)),
                     valueLabel: limit.valueLabel,
-                    footnote: gaugeFootnote(limit.resetDescription, providerID: id)
+                    footnote: gaugeFootnote(limit.resetDescription, providerID: id),
+                    resetsAt: limit.resetsAt.flatMap(parseReset)
                 )
             },
-            lastUpdated: parseTimestamp(lastUpdated, receivedAt: receivedAt)
+            lastUpdated: parseTimestamp(lastUpdated, receivedAt: receivedAt),
+            manualResets: manualResets.map { ManualResets(count: $0.count, expiries: $0.expiries.compactMap(parseReset)) },
+            isEstimate: source == "estimated"
         )
     }
 }
@@ -415,6 +441,7 @@ private struct CursorTeamWire: Decodable {
 
     struct Period: Decodable {
         let label: String
+        let end: String?
     }
 
     struct PlanUsage: Decodable {
@@ -490,6 +517,7 @@ private struct CursorTeamWire: Decodable {
             hardLimit = nil
         }
         return WorkCapacity(
+            resetsAt: period.end.flatMap(parseReset),
             teamName: teamName,
             periodLabel: period.label,
             plan: Gauge(
@@ -684,6 +712,7 @@ private struct TrayPreferenceWire: Encodable {
     let mode: String
     let provider: String
     let quotaWindow: String
+    var menuBarPins: [MenuBarPin]? = nil
 }
 
 private struct ServerErrorWire: Decodable {
@@ -706,4 +735,11 @@ private func parseDay(_ raw: String) -> Date? {
     let formatter = ISO8601DateFormatter()
     formatter.formatOptions = [.withFullDate]
     return formatter.date(from: raw)
+}
+
+private func parseReset(_ raw: String) -> Date? {
+    let fractional = ISO8601DateFormatter()
+    fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    if let value = fractional.date(from: raw) { return value }
+    return ISO8601DateFormatter().date(from: raw)
 }

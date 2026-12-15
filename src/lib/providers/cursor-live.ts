@@ -32,7 +32,6 @@ export type CursorPeriodUsageLive = {
   billingCycleEndMs: number;
   autoPercentUsed: number;
   apiPercentUsed: number;
-  totalPercentUsed: number;
   includedSpendCents: number;
   includedLimitCents: number;
   bonusSpendCents: number;
@@ -127,7 +126,6 @@ export async function fetchPersonalCursorPeriodUsage(): Promise<
       billingCycleEndMs: asNumber(period.billingCycleEnd),
       autoPercentUsed: asNumber(plan.autoPercentUsed),
       apiPercentUsed: asNumber(plan.apiPercentUsed),
-      totalPercentUsed: asNumber(plan.totalPercentUsed),
       includedSpendCents: asNumber(plan.includedSpend),
       includedLimitCents: asNumber(plan.limit),
       bonusSpendCents: asNumber(plan.bonusSpend),

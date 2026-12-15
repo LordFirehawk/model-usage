@@ -7,6 +7,8 @@ export const DASHBOARD_PROVIDER_ORDER: ProviderId[] = [
   "claude",
   "antigravity",
   "cursor",
+  "muse",
+  "qwen",
 ];
 
 const DISPLAY_NAMES: Record<ProviderId, string> = {
@@ -14,6 +16,8 @@ const DISPLAY_NAMES: Record<ProviderId, string> = {
   claude: "Claude Code",
   antigravity: "Antigravity",
   cursor: "Cursor",
+  muse: "Muse",
+  qwen: "Qwen",
 };
 
 export type DashboardSnapshot = {

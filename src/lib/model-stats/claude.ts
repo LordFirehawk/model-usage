@@ -1,3 +1,4 @@
+import { currentPrices, estimateCost } from "@/lib/model-stats/pricing";
 import { createReadStream } from "node:fs";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
@@ -16,7 +17,7 @@ import {
 } from "@/lib/model-stats/types";
 
 function projectsRoot(): string {
-  return path.join(homedir(), ".claude", "projects");
+  return path.join(process.env.CLAUDE_CONFIG_DIR || path.join(homedir(), ".claude"), "projects");
 }
 
 async function listJsonlFiles(root: string): Promise<string[]> {
@@ -66,6 +67,7 @@ export async function collectClaudeModelStats(): Promise<ProviderModelStats> {
   const root = projectsRoot();
   const files = await listJsonlFiles(root);
   const map = new Map<string, MutableModelAgg>();
+  const prices = currentPrices();
 
   for (const file of files) {
     const stream = createReadStream(file, { encoding: "utf8" });
@@ -105,10 +107,18 @@ export async function collectClaudeModelStats(): Promise<ProviderModelStats> {
       const agg = ensureAgg(map, model);
       agg.calls += 1;
       if (usage) {
-        agg.inputTokens += asNumber(usage.input_tokens);
+        agg.inputTokens += asNumber(usage.input_tokens) + asNumber(usage.cache_read_input_tokens);
         agg.outputTokens += asNumber(usage.output_tokens);
         agg.cacheReadTokens += asNumber(usage.cache_read_input_tokens);
         agg.cacheCreationTokens += asNumber(usage.cache_creation_input_tokens);
+        const cacheCreation = asRecord(usage.cache_creation);
+        const estimate = estimateCost(model, {
+          input: asNumber(usage.input_tokens), output: asNumber(usage.output_tokens),
+          cacheRead: asNumber(usage.cache_read_input_tokens), cacheWrite: asNumber(usage.cache_creation_input_tokens),
+          cacheWrite1h: asNumber(cacheCreation?.ephemeral_1h_input_tokens),
+        }, prices);
+        if (estimate.kind === "estimated") agg.estimatedCostCents += estimate.cents;
+        else agg.unpriced = true;
       }
     }
   }

@@ -16,7 +16,9 @@ import { antigravityProvider } from "@/lib/providers/antigravity";
 import { claudeProvider } from "@/lib/providers/claude";
 import { codexProvider } from "@/lib/providers/codex";
 import { cursorProvider } from "@/lib/providers/cursor";
-import { stampRefreshed } from "@/lib/providers/stamp";
+import { qwenProvider } from "@/lib/providers/qwen";
+import { museProvider } from "@/lib/providers/muse";
+import { settleRefresh, stampRefreshed } from "@/lib/providers/stamp";
 import { isoNow } from "@/lib/process";
 import type { ProviderId, ProviderUsage, UsageProvider } from "@/lib/types";
 
@@ -30,10 +32,19 @@ const providers: Record<ProviderId, UsageProvider> = {
   claude: claudeProvider,
   antigravity: antigravityProvider,
   cursor: cursorProvider,
+  muse: museProvider,
+  qwen: qwenProvider,
 };
 
 const PROVIDER_REFRESH_TIMEOUT_MS = 20_000;
-const ORDERED_IDS: ProviderId[] = ["codex", "claude", "antigravity", "cursor"];
+// Antigravity shells out to `agy -p /usage`, which takes 10-40s.
+const PROVIDER_REFRESH_TIMEOUT_OVERRIDES_MS: Partial<Record<ProviderId, number>> = {
+  antigravity: 70_000,
+};
+function refreshTimeoutMs(id: ProviderId): number {
+  return PROVIDER_REFRESH_TIMEOUT_OVERRIDES_MS[id] ?? PROVIDER_REFRESH_TIMEOUT_MS;
+}
+const ORDERED_IDS: ProviderId[] = ["codex", "claude", "antigravity", "cursor", "muse", "qwen"];
 
 export function getProvider(id: ProviderId): UsageProvider {
   return providers[id];
@@ -88,6 +99,7 @@ export async function refreshProvider(
 }
 
 async function runProviderRefresh(id: ProviderId): Promise<ProviderUsage> {
+  const previous = getLatestUsage(id);
   try {
     const row = getProviderRow(id);
     if (row && !row.enabled) {
@@ -107,7 +119,7 @@ async function runProviderRefresh(id: ProviderId): Promise<ProviderUsage> {
 
     const raw = await withTimeout(
       getProvider(id).refresh(),
-      PROVIDER_REFRESH_TIMEOUT_MS,
+      refreshTimeoutMs(id),
       () =>
         stampRefreshed({
           provider: id,
@@ -116,15 +128,16 @@ async function runProviderRefresh(id: ProviderId): Promise<ProviderUsage> {
           available: false,
           lastUpdated: isoNow(),
           source: "manual",
-          error: `Timed out refreshing ${id} after ${PROVIDER_REFRESH_TIMEOUT_MS / 1000}s.`,
+          error: `Timed out refreshing ${id} after ${refreshTimeoutMs(id) / 1000}s.`,
         }),
     );
     // Keep the snapshot's original lastUpdated when serving a 429 cache.
-    const usage = isProviderRateLimited(id) ? raw : stampRefreshed(raw);
+    const stamped = isProviderRateLimited(id) ? raw : stampRefreshed(raw);
+    const usage = settleRefresh(stamped, previous);
     saveLatestUsage(usage);
     return usage;
   } catch (error: unknown) {
-    const usage = failedUsage(id, error);
+    const usage = settleRefresh(failedUsage(id, error), previous);
     try {
       saveLatestUsage(usage);
     } catch {

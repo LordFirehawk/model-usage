@@ -77,3 +77,11 @@ describe("rate-limit cooldown", () => {
     clearProviderRateLimit("claude");
   });
 });
+
+it("backs off failed automatic probes without blocking a manual retry", () => {
+  const now = Date.parse("2026-10-31T12:00:00Z");
+  const failed = { ...snapshot("2026-10-31T11:00:00Z", false), error: "Timed out", lastAttemptAt: "2026-10-31T12:00:00Z" };
+  expect(shouldRefreshProvider("codex", failed, false, now + 30_000)).toBe(false);
+  expect(shouldRefreshProvider("codex", failed, true, now + 30_000)).toBe(true);
+  expect(shouldRefreshProvider("codex", failed, false, now + 60_000)).toBe(true);
+});

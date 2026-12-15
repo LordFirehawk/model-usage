@@ -495,6 +495,7 @@ function percentLimit(
     remainingPercent,
     unit: "percentage",
     resetsAt,
+    periodDurationMs: id === "five_hour" ? 5 * 3_600_000 : id.startsWith("seven_day") ? 7 * 86_400_000 : undefined,
     resetDescription: formatCountdown(resetsAt),
   };
 }

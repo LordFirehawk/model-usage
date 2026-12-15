@@ -1,0 +1,13 @@
+{
+  "note": "Estimated credits per 1 million tokens; Qwen Cloud has not published a rate table. Cached input was 20 (10% of input), which read 19% used when the 45,000-credit Essential plan hit 429 insufficient_quota on 2026-11-19. About 155 per 1M cached tokens fits that exhaustion point (about 275M tokens, 96% of them cached input), so cached input costs close to fresh input. Still an estimate: calibrate against the console.",
+  "default": { "input": 200, "cached": 155, "output": 1200 },
+  "models": {
+    "qwen4-max": { "input": 200, "cached": 155, "output": 1200 },
+    "qwen3.8-max": { "input": 200, "cached": 155, "output": 1200 },
+    "qwen3.7-plus": { "input": 200, "cached": 155, "output": 1200 },
+    "qwen3.8-flash": { "input": 200, "cached": 155, "output": 1200 },
+    "deepseek-v4-pro-0813": { "input": 200, "cached": 155, "output": 1200 },
+    "deepseek-v4.1-flash": { "input": 200, "cached": 155, "output": 1200 },
+    "glm-5.3": { "input": 200, "cached": 155, "output": 1200 }
+  }
+}

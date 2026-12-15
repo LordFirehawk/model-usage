@@ -75,6 +75,8 @@ function ModelRow({
           </p>
         ) : null}
       </div>
+      {row.estimatedCostCents !== undefined ? <p className="mt-1 text-xs tabular-nums text-muted-foreground">Estimated API value ${(row.estimatedCostCents / 100).toFixed(2)} · not subscription billing</p> : null}
+      {row.unpriced ? <p className="mt-1 text-xs text-amber-300">Price unavailable for some usage; token totals are still measured.</p> : null}
       <div className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs text-muted-foreground sm:grid-cols-4">
         <span className="tabular-nums">
           In {hasTokens ? formatTokens(row.inputTokens) : "—"}

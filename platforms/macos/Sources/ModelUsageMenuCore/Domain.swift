@@ -24,13 +24,13 @@ public struct Percent: Hashable, Comparable, Sendable {
 
 /// Shared remaining-capacity bands for the menu-bar extra and the popover gauges.
 public enum CapacityTint {
-    public static func hex(for percent: Percent) -> String {
+    public static func hex(for percent: Percent, lightBackground: Bool = false) -> String {
         switch percent.value {
-        case 80...: return "38bdf8"
-        case 60 ..< 80: return "34d399"
-        case 40 ..< 60: return "facc15"
-        case 20 ..< 40: return "fb923c"
-        default: return "fb7185"
+        case 80...: return lightBackground ? "03658f" : "38bdf8"
+        case 60 ..< 80: return lightBackground ? "006749" : "34d399"
+        case 40 ..< 60: return lightBackground ? "785900" : "facc15"
+        case 20 ..< 40: return lightBackground ? "9c4100" : "fb923c"
+        default: return lightBackground ? "b61b41" : "fb7185"
         }
     }
 }
@@ -44,6 +44,7 @@ public struct Gauge: Hashable, Identifiable, Sendable {
     public let remaining: Percent?
     public let valueLabel: String
     public let footnote: String?
+    public var resetsAt: Date? = nil
 }
 
 /// Anything a Feed can hold. `producedAt` is the server's own timestamp (tray `refreshedAt`, work `scannedAt`),
@@ -63,6 +64,17 @@ public enum ProviderStatus: Hashable, Sendable {
     case needsReauth
 }
 
+public struct ManualResets: Hashable, Sendable {
+    public let count: Int
+    public let expiries: [Date]
+
+    public func active(at now: Date) -> ManualResets? {
+        let future = expiries.filter { $0 > now }.sorted()
+        let remaining = count - (expiries.count - future.count)
+        return remaining > 0 ? ManualResets(count: remaining, expiries: future) : nil
+    }
+}
+
 public struct Provider: Hashable, Identifiable, Sendable {
     public let id: String
     public let displayName: String
@@ -70,6 +82,9 @@ public struct Provider: Hashable, Identifiable, Sendable {
     public let status: ProviderStatus
     public let limits: [Gauge]
     public let lastUpdated: Date
+    public var manualResets: ManualResets? = nil
+    /// The server marks counts it derives from local logs rather than reads from the provider (Qwen credits).
+    public var isEstimate = false
 }
 
 /// Ranking score may be weekly-bottleneck; it is not the menu-bar percent and never feeds Headline.
@@ -88,6 +103,7 @@ public struct FreeModel: Hashable, Identifiable, Sendable {
 }
 
 public struct PersonalCapacity: Hashable, Freshness, Sendable {
+    public var menuBarPins: [MenuBarPin]? = nil
     public let selectedProviderID: String
     public let headline: Headline
     public let providers: [Provider]
@@ -177,6 +193,7 @@ public enum Coverage: Hashable, Sendable {
 
 /// The compact scan. Deliberately not the whole CursorTeamSnapshot: no models table, no daily analytics.
 public struct WorkCapacity: Hashable, Freshness, Sendable {
+    public var resetsAt: Date? = nil
     public let teamName: String
     public let periodLabel: String
     public let plan: Gauge
@@ -430,4 +447,83 @@ func gaugeFootnote(_ reset: String?, providerID: String) -> String? {
         return days
     }
     return "Reset \(reset)"
+}
+
+public enum MenuBarPin: String, Codable, CaseIterable, Hashable, Sendable {
+    case codex = "personal:codex"
+    case codexWeekly = "personal:codex-weekly"
+    case claude = "personal:claude"
+    case claudeWeekly = "personal:claude-weekly"
+    case antigravity = "personal:antigravity"
+    case antigravityWeekly = "personal:antigravity-weekly"
+    case googleGPT = "personal:antigravity-gpt"
+    case googleGPTWeekly = "personal:antigravity-gpt-weekly"
+    case cursorWeekly = "personal:cursor-weekly"
+    case cursor = "personal:cursor"
+    case cursorAPI = "personal:cursor-api"
+    case workCursor = "work:cursor"
+    case workDaily = "work:cursor-daily"
+
+    public var providerID: String {
+        switch self {
+        case .codex, .codexWeekly: return "codex"
+        case .claude, .claudeWeekly: return "claude"
+        case .antigravity, .antigravityWeekly, .googleGPT, .googleGPTWeekly: return "antigravity"
+        case .cursor, .cursorWeekly, .cursorAPI, .workCursor, .workDaily: return "cursor"
+        }
+    }
+
+    /// The server accepts one to four distinct pins; 3–4 add a second menu-bar column.
+    public static let maximumCount = 4
+
+    public var limitIDs: [String] {
+        switch self {
+        case .codex: return ["primary"]
+        case .codexWeekly: return ["secondary"]
+        case .claude: return ["five_hour"]
+        case .claudeWeekly: return ["seven_day"]
+        case .antigravity: return ["gemini-5h"]
+        case .antigravityWeekly: return ["gemini-weekly"]
+        case .googleGPT: return ["3p-5h"]
+        case .googleGPTWeekly: return ["3p-weekly"]
+        case .cursorWeekly: return ["cursor-models"]
+        case .cursor: return ["cursor-models"]
+        case .cursorAPI: return ["api-models", "other-models"]
+        case .workCursor, .workDaily: return []
+        }
+    }
+
+    public var shortLabel: String {
+        switch self {
+        case .codexWeekly: return "Codex 7d"
+        case .claudeWeekly: return "Claude 7d"
+        case .antigravityWeekly: return "Gemini 7d"
+        case .googleGPT: return "GPT/Claude"
+        case .googleGPTWeekly: return "GPT/Claude 7d"
+        case .cursorWeekly: return "Cursor 7d"
+        case .cursor: return "Grok"
+        case .cursorAPI: return "Grok API"
+        default: return ""
+        }
+    }
+
+    public var isWork: Bool { self == .workCursor || self == .workDaily }
+
+    public var title: String {
+        switch self {
+        case .codex: return "Personal · Codex · 5 hour"
+        case .codexWeekly: return "Personal · Codex · weekly"
+        case .claude: return "Personal · Claude · 5 hour"
+        case .claudeWeekly: return "Personal · Claude · weekly"
+        case .antigravity: return "Personal · Gemini · 5 hour"
+        case .antigravityWeekly: return "Personal · Gemini · weekly"
+        case .googleGPT: return "Personal · Google GPT / Claude · 5 hour"
+        case .googleGPTWeekly: return "Personal · Google GPT / Claude · weekly"
+        case .cursorWeekly: return "Personal · Cursor · weekly"
+        case .cursor: return "Personal · Grok · weekly"
+        case .cursorAPI: return "Personal · Grok API · monthly"
+        case .workCursor: return "Work · Cursor quota"
+        case .workDaily: return "Work · Cursor — Spent today"
+        }
+    }
 }

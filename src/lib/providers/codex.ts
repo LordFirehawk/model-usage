@@ -38,8 +38,29 @@ const RateLimitSnapshotSchema = z.object({
     .optional(),
 });
 
+const ResetSummarySchema = z.object({
+  availableCount: z.number().int().positive(),
+  credits: z.array(z.object({
+    status: z.string(),
+    expiresAt: z.number().int().nonnegative().max(253402300799).nullable(),
+  })).nullish().catch(null),
+});
+
+export function codexManualResets(raw: unknown, now = Date.now()): ProviderUsage["manualResets"] {
+  const result = ResetSummarySchema.safeParse(raw);
+  if (!result.success) return undefined;
+  const { availableCount, credits } = result.data;
+  const available = credits?.filter((credit) => credit.status === "available");
+  if (available?.length !== availableCount) return { count: availableCount, expiries: [] };
+  const active = available.filter(({ expiresAt }) => expiresAt === null || expiresAt * 1000 > now);
+  if (active.length === 0) return undefined;
+  const expiries = active.flatMap(({ expiresAt }) => expiresAt === null ? [] : [new Date(expiresAt * 1000).toISOString()]);
+  return { count: active.length, expiries: expiries.sort() };
+}
+
 const RateLimitsResponseSchema = z.object({
   rateLimits: RateLimitSnapshotSchema,
+  rateLimitResetCredits: z.unknown().optional(),
   rateLimitsByLimitId: z.record(z.string(), RateLimitSnapshotSchema).nullable().optional(),
 });
 
@@ -144,6 +165,7 @@ export class CodexProvider implements UsageProvider {
       return {
         ...base,
         plan: snapshot.planType ?? undefined,
+        manualResets: codexManualResets(parsed.data.rateLimitResetCredits),
         limits,
         available: limits.length > 0,
         error:
@@ -307,6 +329,7 @@ function windowToLimit(
   return {
     id,
     name: windowLabelFromMinutes(window.windowDurationMins ?? undefined),
+    periodDurationMs: window.windowDurationMins ? window.windowDurationMins * 60_000 : undefined,
     usedPercent,
     remainingPercent,
     unit: "percentage",

@@ -15,6 +15,7 @@ export function isFreshEnough(
   if (usage === undefined || usage.available !== true) {
     return false;
   }
+  if (usage.error) return false;
   const updated = Date.parse(usage.lastUpdated);
   if (!Number.isFinite(updated)) {
     return false;
@@ -35,6 +36,10 @@ export function shouldRefreshProvider(
 ): boolean {
   if (usage !== undefined && isProviderRateLimited(id, nowMs)) {
     return false;
+  }
+  if (!force && usage?.error && usage.lastAttemptAt) {
+    const age = nowMs - Date.parse(usage.lastAttemptAt);
+    if (age >= 0 && age < 60_000) return false;
   }
   return force || !isFreshEnough(usage, nowMs);
 }

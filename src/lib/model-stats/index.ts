@@ -1,4 +1,4 @@
-import { isoNow, type ProviderModelStats } from "@/lib/model-stats/types";
+import { isoNow, type ModelStatsProviderId, type ProviderModelStats } from "@/lib/model-stats/types";
 import { resolveBillingPeriod } from "@/lib/model-stats/billing-period";
 import { collectClaudeModelStats } from "@/lib/model-stats/claude";
 import { collectCodexModelStats } from "@/lib/model-stats/codex";
@@ -6,7 +6,7 @@ import { collectCursorModelStats } from "@/lib/model-stats/cursor";
 import type { ProviderId } from "@/lib/types";
 
 function unavailableStats(
-  provider: ProviderId,
+  provider: ModelStatsProviderId,
   note: string,
 ): ProviderModelStats {
   const period = resolveBillingPeriod(provider);
@@ -31,7 +31,7 @@ function antigravityUnavailable(): ProviderModelStats {
 }
 
 async function collectSafely(
-  provider: ProviderId,
+  provider: ModelStatsProviderId,
   task: () => Promise<ProviderModelStats>,
 ): Promise<ProviderModelStats> {
   try {

@@ -1,3 +1,4 @@
+import { currentPrices, estimateCost, type PriceCatalog } from "@/lib/model-stats/pricing";
 import { createReadStream } from "node:fs";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
@@ -68,7 +69,7 @@ function readUsage(
   return {
     inputTokens: asNumber(last.input_tokens),
     outputTokens:
-      asNumber(last.output_tokens) + asNumber(last.reasoning_output_tokens),
+      asNumber(last.output_tokens),
     cachedInputTokens: asNumber(last.cached_input_tokens),
     at,
   };
@@ -79,6 +80,7 @@ function commitPending(
   model: string | undefined,
   pending: PendingUsage | undefined,
   period: BillingPeriod,
+  prices: PriceCatalog,
 ): void {
   if (!model || !pending) {
     return;
@@ -91,6 +93,12 @@ function commitPending(
   agg.inputTokens += pending.inputTokens;
   agg.outputTokens += pending.outputTokens;
   agg.cacheReadTokens += pending.cachedInputTokens;
+  const estimate = estimateCost(model, {
+    input: Math.max(0, pending.inputTokens - pending.cachedInputTokens),
+    output: pending.outputTokens, cacheRead: pending.cachedInputTokens, cacheWrite: 0,
+  }, prices);
+  if (estimate.kind === "estimated") agg.estimatedCostCents += estimate.cents;
+  else agg.unpriced = true;
 }
 
 /**
@@ -100,6 +108,7 @@ export async function collectCodexModelStats(): Promise<ProviderModelStats> {
   const period = resolveBillingPeriod("codex");
   const files = await listJsonlFiles(sessionsRoot());
   const map = new Map<string, MutableModelAgg>();
+  const prices = currentPrices();
 
   for (const file of files) {
     let currentModel: string | undefined;
@@ -124,7 +133,7 @@ export async function collectCodexModelStats(): Promise<ProviderModelStats> {
       }
 
       if (row.type === "turn_context") {
-        commitPending(map, currentModel, pending, period);
+        commitPending(map, currentModel, pending, period, prices);
         pending = undefined;
         turnAt = row.timestamp as string | number | undefined;
         const payload = asRecord(row.payload);
@@ -154,7 +163,7 @@ export async function collectCodexModelStats(): Promise<ProviderModelStats> {
         (row.timestamp as string | number | undefined) ?? turnAt,
       );
     }
-    commitPending(map, currentModel, pending, period);
+    commitPending(map, currentModel, pending, period, prices);
   }
 
   const models = finalizeAggs(map);

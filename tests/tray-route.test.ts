@@ -13,8 +13,10 @@ vi.mock("@/lib/tray/preferences", () => ({
   writeTrayPreferences: vi.fn(),
 }));
 
-import { GET } from "@/app/api/tray/route";
+import { GET, PUT } from "@/app/api/tray/route";
 import { refreshAllProviders } from "@/lib/providers";
+import { TrayPreferencesSchema, type TrayPreferences } from "@/lib/tray/types";
+import { readTrayPreferences, writeTrayPreferences } from "@/lib/tray/preferences";
 
 describe("tray live refresh", () => {
   beforeEach(() => vi.clearAllMocks());
@@ -34,4 +36,22 @@ describe("tray live refresh", () => {
       refreshZen: false,
     });
   });
+});
+
+it("preserves configured pins when an older client changes its provider", async () => {
+  const existing: TrayPreferences = { mode: "fixed", provider: "codex", quotaWindow: "five-hour", menuBarPins: ["personal:codex", "work:cursor"] };
+  vi.mocked(readTrayPreferences).mockReturnValueOnce(existing);
+  vi.mocked(writeTrayPreferences).mockImplementationOnce((input) => TrayPreferencesSchema.parse(input));
+  const response = await PUT(new Request("http://localhost/api/tray", {
+    method: "PUT", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ mode: "fixed", provider: "claude", quotaWindow: "five-hour" }),
+  }));
+  expect(response.status).toBe(200);
+  expect(writeTrayPreferences).toHaveBeenCalledWith({ ...existing, provider: "claude" });
+});
+
+it("accepts separate weekly and API pools", () => {
+  for (const pin of ["personal:codex-weekly", "personal:claude-weekly", "personal:antigravity-weekly", "personal:antigravity-gpt-weekly", "personal:cursor-weekly", "personal:antigravity-gpt", "personal:cursor-api"]) {
+    expect(TrayPreferencesSchema.parse({ menuBarPins: [pin] }).menuBarPins).toEqual([pin]);
+  }
 });

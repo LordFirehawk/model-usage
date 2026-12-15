@@ -106,6 +106,13 @@ public final class Session: ObservableObject {
         }
     }
 
+    /// Draws a translucent pill behind the menu-bar text so it stays readable on busy wallpapers.
+    @Published public var menuBarBackdrop: Bool {
+        didSet {
+            defaults.set(menuBarBackdrop, forKey: Self.menuBarBackdropDefaultsKey)
+        }
+    }
+
     @Published public var menuBarSource: MenuBarSource {
         didSet {
             defaults.set(menuBarSource.rawValue, forKey: Self.menuBarSourceDefaultsKey)
@@ -113,7 +120,18 @@ public final class Session: ObservableObject {
         }
     }
 
+    @Published public private(set) var pendingMenuBarPins: [MenuBarPin]?
+    @Published public private(set) var savingMenuBarPins = false
+    @Published public private(set) var menuBarPinsError: String?
+
+    public var menuBarPins: [MenuBarPin] {
+        if let pins = pendingMenuBarPins ?? personal.state.value?.menuBarPins { return pins }
+        if menuBarSource == .workDailyValue { return [.workDaily] }
+        return [MenuBarPin(rawValue: "personal:" + (personal.state.value?.selectedProviderID ?? "codex")) ?? .codex]
+    }
+
     @Published public var showsSettings = false
+    @Published public private(set) var now = Date()
 
     @Published public private(set) var selectingProviderID: String?
     @Published public private(set) var selectionError: String?
@@ -131,6 +149,7 @@ public final class Session: ObservableObject {
     private static let scopeDefaultsKey = "modelUsage.scope"
     private static let workTabDefaultsKey = "modelUsage.workTab"
     private static let menuBarInkDefaultsKey = "modelUsage.menuBarInk"
+    private static let menuBarBackdropDefaultsKey = "modelUsage.menuBarBackdrop"
     private static let menuBarSourceDefaultsKey = "modelUsage.menuBarSource"
 
     public init(client: LoopbackClient, defaults: UserDefaults = .standard) {
@@ -163,8 +182,18 @@ public final class Session: ObservableObject {
             workTab = .me
         }
         menuBarInk = MenuBarInk.parse(defaults.string(forKey: Self.menuBarInkDefaultsKey))
+        menuBarBackdrop = defaults.object(forKey: Self.menuBarBackdropDefaultsKey) as? Bool ?? true
         menuBarSource = defaults.string(forKey: Self.menuBarSourceDefaultsKey)
             .flatMap(MenuBarSource.init(rawValue:)) ?? .personal
+        personal.$state.sink { [weak self] state in
+            guard let self, let pending = self.pendingMenuBarPins,
+                  state.value?.menuBarPins == pending else { return }
+            Task { @MainActor in
+                if self.pendingMenuBarPins == pending && self.personal.state.value?.menuBarPins == pending {
+                    self.pendingMenuBarPins = nil
+                }
+            }
+        }.store(in: &cancellables)
         personal.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
@@ -186,6 +215,7 @@ public final class Session: ObservableObject {
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             Task { @MainActor in
+                self?.now = Date()
                 self?.loadMenuBarSource()
             }
         }
@@ -231,6 +261,42 @@ public final class Session: ObservableObject {
         }
     }
 
+    /// Slot 0 is required; slots 1–3 are optional. Pins stay contiguous: a slot may only be filled when the one
+    /// before it is set, and turning a slot off removes it so the later picks move up.
+    public func setMenuBarPin(_ pin: MenuBarPin?, at index: Int) {
+        guard !savingMenuBarPins, (0 ..< MenuBarPin.maximumCount).contains(index) else { return }
+        let pins = Self.menuBarPins(menuBarPins, setting: pin, at: index)
+        guard Set(pins).count == pins.count, pins != menuBarPins else { return }
+        savingMenuBarPins = true
+        menuBarPinsError = nil
+        Task { @MainActor in
+            defer { savingMenuBarPins = false }
+            do {
+                try await client.selectProvider(personal.state.value?.selectedProviderID ?? "codex", menuBarPins: pins)
+                pendingMenuBarPins = pins
+                if pins.contains(.workCursor) { work.load(.cached) }
+                if pins.contains(.workDaily) { workDailyValue.load(.cached) }
+                personal.load(.cached)
+            } catch {
+                menuBarPinsError = "Could not save menu bar choices. Try again."
+            }
+        }
+    }
+
+    static func menuBarPins(_ current: [MenuBarPin], setting pin: MenuBarPin?, at index: Int) -> [MenuBarPin] {
+        var pins = current
+        if let pin {
+            if pins.indices.contains(index) {
+                pins[index] = pin
+            } else if index == pins.count {
+                pins.append(pin)
+            }
+        } else if index > 0, pins.indices.contains(index) {
+            pins.remove(at: index)
+        }
+        return Array(pins.prefix(MenuBarPin.maximumCount))
+    }
+
     private func loadVisibleWorkFeed(_ mode: FetchMode) {
         if workTab == .copilot {
             copilot.load(mode)
@@ -240,6 +306,13 @@ public final class Session: ObservableObject {
     }
 
     private func loadMenuBarSource() {
+        // Always fetch the small tray contract so browser changes are discovered even in Work mode.
+        personal.load(.live)
+        if let pins = pendingMenuBarPins ?? personal.state.value?.menuBarPins {
+            if pins.contains(.workCursor) { work.load(.cached) }
+            if pins.contains(.workDaily) { workDailyValue.load(.cached) }
+            return
+        }
         switch menuBarSource {
         case .personal:
             personal.load(.live)

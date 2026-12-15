@@ -88,7 +88,17 @@ cat >"$launch_agent" <<PLIST
 PLIST
 
 launchctl bootout "gui/$UID/$label" 2>/dev/null || true
-launchctl bootstrap "gui/$UID" "$launch_agent"
+# bootout can return before launchd finishes removing the previous service.
+for attempt in {1..20}; do
+  if launch_error="$(launchctl bootstrap "gui/$UID" "$launch_agent" 2>&1)"; then
+    break
+  fi
+  if [[ "$attempt" -eq 20 ]]; then
+    echo "$launch_error" >&2
+    exit 1
+  fi
+  sleep 0.25
+done
 launchctl kickstart -k "gui/$UID/$label" 2>/dev/null || true
 
 echo "==> Waiting for http://127.0.0.1:3999/api/health"

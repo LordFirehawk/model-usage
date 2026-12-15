@@ -50,3 +50,4 @@ data/
 
 # SwiftPM
 platforms/macos/.build/
+.playwright-mcp/

@@ -20,6 +20,10 @@ public enum ProviderIcon {
             svg = cursorSVG
         case "antigravity", "gemini", "google":
             svg = antigravitySVG
+        case "muse":
+            svg = museSVG
+        case "qwen":
+            svg = qwenSVG
         default:
             return fallback(size: size)
         }
@@ -87,6 +91,20 @@ public enum ProviderIcon {
     public static let antigravitySVG = """
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="10 17 92 78" fill="currentColor">
       <path d="M89.754 92.75c4.667 3.5 11.667 1.167 5.25-5.25-19.25-18.667-15.167-70-39.083-70-23.917 0-19.834 51.333-39.084 70-7 7 .584 8.75 5.25 5.25C40.171 80.5 39.004 58.917 55.921 58.917c16.916 0 15.75 21.583 33.833 33.833Z"/>
+    </svg>
+    """
+
+    /// A neutral "Q" (ring plus tail), not Qwen's brand artwork.
+    public static let qwenSVG = """
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
+      <path fill-rule="evenodd" d="M11 1.5a9.5 9.5 0 1 1 0 19 9.5 9.5 0 0 1 0-19Zm0 3.2a6.3 6.3 0 1 0 0 12.6 6.3 6.3 0 0 0 0-12.6Z"/>
+      <path d="M14.2 16.5 16.5 14.2 22.6 20.3 20.3 22.6Z"/>
+    </svg>
+    """
+
+    public static let museSVG = """
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
+      <path d="M5 20 9 5 12 13 15 5 19 20 15.5 20 14 11 12 16.5 10 11 8.5 20Z"/>
     </svg>
     """
 }

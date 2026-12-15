@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { MenuBarSettings } from "@/components/dashboard/menu-bar-settings";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -145,6 +146,8 @@ export default function SettingsPage(): React.JSX.Element {
         </p>
         {message ? <p className="mt-2 text-sm text-emerald-300">{message}</p> : null}
       </div>
+
+      <MenuBarSettings />
 
       <div className="grid gap-4">
         {(data?.providers ?? []).map((provider) => {

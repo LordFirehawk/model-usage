@@ -62,7 +62,7 @@ export type ClaudeUsageFetchResult =
   | { ok: false; error: string; unauthorized?: boolean; rateLimited?: boolean };
 
 function credentialsFilePath(): string {
-  return path.join(homedir(), ".claude", ".credentials.json");
+  return path.join(process.env.CLAUDE_CONFIG_DIR || path.join(homedir(), ".claude"), ".credentials.json");
 }
 
 function normalizeExpiresAt(value: unknown): number | undefined {
@@ -224,14 +224,14 @@ async function readFileCredentials(): Promise<ClaudeAuthResult> {
 
 export async function readClaudeCredentials(): Promise<ClaudeAuthResult> {
   const fromKeychain = await readKeychainCredentials();
-  if (fromKeychain.ok) {
-    return fromKeychain;
-  }
   const fromFile = await readFileCredentials();
-  if (fromFile.ok) {
-    return fromFile;
-  }
-  return fromKeychain.ok === false ? fromKeychain : fromFile;
+  const fresh = (auth: ClaudeAuthResult): boolean => auth.ok &&
+    (auth.credentials.expiresAt === undefined || auth.credentials.expiresAt > Date.now() + 30_000);
+  if (fresh(fromKeychain)) return fromKeychain;
+  if (fresh(fromFile)) return fromFile;
+  if (fromKeychain.ok) return fromKeychain;
+  if (fromFile.ok) return fromFile;
+  return fromKeychain;
 }
 
 async function resolveUserAgent(): Promise<string> {
@@ -337,6 +337,15 @@ export async function loadLiveClaudeUsage(): Promise<ClaudeUsageFetchResult> {
   const usage = await fetchClaudeOAuthUsage(auth.credentials.accessToken);
   if (usage.ok) {
     return { ...usage, plan: auth.credentials.subscriptionType };
+  }
+  if (usage.unauthorized) {
+    const alternative = await readFileCredentials();
+    if (alternative.ok && alternative.credentials.accessToken !== auth.credentials.accessToken &&
+        (alternative.credentials.expiresAt === undefined || alternative.credentials.expiresAt > Date.now() + 30_000)) {
+      const fallback = await fetchClaudeOAuthUsage(alternative.credentials.accessToken);
+      if (fallback.ok) return { ...fallback, plan: alternative.credentials.subscriptionType };
+      return fallback;
+    }
   }
   return usage;
 }

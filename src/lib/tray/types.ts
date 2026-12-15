@@ -1,10 +1,44 @@
 import { z } from "zod";
-import { ProviderIdSchema, UsageSourceSchema } from "@/lib/types";
+import { ManualResetsSchema, ProviderIdSchema, UsageSourceSchema } from "@/lib/types";
 
 export const TrayPreferenceModeSchema = z.enum(["system", "fixed"]);
 
+export const MenuBarPinSchema = z.enum([
+  "personal:codex",
+  "personal:codex-weekly",
+  "personal:claude",
+  "personal:claude-weekly",
+  "personal:antigravity",
+  "personal:antigravity-weekly",
+  "personal:antigravity-gpt",
+  "personal:antigravity-gpt-weekly",
+  "personal:cursor-weekly",
+  "personal:cursor",
+  "personal:cursor-api",
+  "work:cursor", "work:cursor-daily",
+]);
+export type MenuBarPin = z.infer<typeof MenuBarPinSchema>;
+export const MENU_BAR_PIN_LABELS: Record<MenuBarPin, string> = {
+  "personal:codex": "Personal · Codex · 5 hour",
+  "personal:codex-weekly": "Personal · Codex · weekly",
+  "personal:claude": "Personal · Claude · 5 hour",
+  "personal:claude-weekly": "Personal · Claude · weekly",
+  "personal:antigravity": "Personal · Gemini · 5 hour",
+  "personal:antigravity-weekly": "Personal · Gemini · weekly",
+  "personal:antigravity-gpt": "Personal · Google GPT / Claude · 5 hour",
+  "personal:antigravity-gpt-weekly": "Personal · Google GPT / Claude · weekly",
+  "personal:cursor-weekly": "Personal · Cursor · weekly",
+  "personal:cursor": "Personal · Grok · weekly",
+  "personal:cursor-api": "Personal · Grok API · monthly",
+  "work:cursor": "Work · Cursor quota (Me)",
+  "work:cursor-daily": "Work · Cursor today's API value",
+};
+export const MenuBarPinsSchema = z.array(MenuBarPinSchema).min(1).max(4)
+  .refine((pins) => new Set(pins).size === pins.length, "Choose different indicators.");
+
 export const TrayPreferencesSchema = z.object({
   mode: TrayPreferenceModeSchema.default("system"),
+  menuBarPins: MenuBarPinsSchema.optional(),
   provider: ProviderIdSchema.default("codex"),
   quotaWindow: z.literal("five-hour").default("five-hour"),
 });
@@ -17,6 +51,7 @@ export const TrayLimitSchema = z.object({
   remainingPercent: z.number().min(0).max(100).nullable(),
   valueLabel: z.string(),
   resetDescription: z.string().optional(),
+  resetsAt: z.string().optional(),
 });
 
 export const TrayProviderSchema = z.object({
@@ -29,6 +64,7 @@ export const TrayProviderSchema = z.object({
   needsReauth: z.boolean().optional(),
   lastUpdated: z.string(),
   limits: z.array(TrayLimitSchema),
+  manualResets: ManualResetsSchema.optional(),
 });
 
 export const TrayWindowSchema = z.object({
@@ -36,10 +72,12 @@ export const TrayWindowSchema = z.object({
   name: z.string(),
   remainingPercent: z.number().min(0).max(100),
   resetDescription: z.string().optional(),
+  resetsAt: z.string().optional(),
 });
 
 export const TrayPayloadSchema = z.object({
   schemaVersion: z.literal(1),
+  menuBarPins: MenuBarPinsSchema.optional(),
   selectedProvider: ProviderIdSchema,
   selectedProviderName: z.string(),
   quotaWindow: z.literal("five-hour"),

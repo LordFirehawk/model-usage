@@ -10,6 +10,11 @@ let package = Package(
         .executable(name: "ModelUsageMenuCoreTests", targets: ["ModelUsageMenuCoreTests"]),
     ],
     targets: [
+        .testTarget(
+            name: "MenuBarInteractionTests",
+            dependencies: ["ModelUsageMenuCore"],
+            path: "Tests/MenuBarInteractionTests"
+        ),
         .target(
             name: "ModelUsageMenuCore",
             path: "Sources/ModelUsageMenuCore"

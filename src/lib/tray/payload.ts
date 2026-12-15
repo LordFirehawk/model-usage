@@ -50,6 +50,7 @@ export function buildTrayPayload(
             name: selectedLimit.name,
             remainingPercent: Math.round(remaining),
             resetDescription: selectedLimit.resetDescription,
+            resetsAt: selectedLimit.resetsAt,
           }
         : null,
     error: usage?.error,
@@ -58,6 +59,7 @@ export function buildTrayPayload(
       id: provider.provider,
       displayName: provider.displayName,
       plan: provider.plan,
+      manualResets: provider.manualResets,
       available: provider.available,
       source: provider.source,
       error: provider.error,
@@ -70,8 +72,11 @@ export function buildTrayPayload(
           name: limit.name,
           remainingPercent:
             limitRemaining === undefined ? null : Math.round(limitRemaining),
-          valueLabel: formatLimitValue(limit, limitRemaining),
+          valueLabel: provider.provider === "qwen" && limit.id === "monthly" && limit.usedAmount !== undefined && limit.limitAmount !== undefined
+            ? `${Math.round(limit.usedPercent ?? 0)}% used · ${new Intl.NumberFormat("en-US").format(limit.usedAmount)} / ${new Intl.NumberFormat("en-US").format(limit.limitAmount)} credits (est.)`
+            : formatLimitValue(limit, limitRemaining),
           resetDescription: limit.resetDescription,
+          resetsAt: limit.resetsAt,
         };
       }),
     })),
@@ -96,7 +101,9 @@ export function selectTrayLimit(
     codex: ["primary"],
     claude: ["five_hour"],
     antigravity: ["gemini-5h", "3p-5h"],
-    cursor: ["included-total"],
+    cursor: ["cursor-models"],
+    muse: ["five_hour"],
+    qwen: ["monthly"],
   };
   for (const id of preferredIds[provider] ?? []) {
     const exact = limits.find((limit) => limit.id === id);
@@ -140,5 +147,9 @@ function providerName(provider: ProviderId): string {
       return "Antigravity";
     case "cursor":
       return "Cursor";
+    case "muse":
+      return "Muse";
+    case "qwen":
+      return "Qwen";
   }
 }

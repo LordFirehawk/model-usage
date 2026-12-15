@@ -5,6 +5,8 @@ export const ProviderIdSchema = z.enum([
   "claude",
   "antigravity",
   "cursor",
+  "muse",
+  "qwen",
 ]);
 export type ProviderId = z.infer<typeof ProviderIdSchema>;
 
@@ -37,17 +39,25 @@ export const UsageLimitSchema = z.object({
   limitAmount: z.number().optional(),
   unit: UsageUnitSchema.optional(),
   resetsAt: z.string().optional(),
+  periodDurationMs: z.number().positive().optional(),
   resetDescription: z.string().optional(),
 });
 export type UsageLimit = z.infer<typeof UsageLimitSchema>;
+
+export const ManualResetsSchema = z.object({
+  count: z.number().int().positive(),
+  expiries: z.array(z.string().datetime()),
+});
 
 export const ProviderUsageSchema = z.object({
   provider: ProviderIdSchema,
   displayName: z.string(),
   plan: z.string().optional(),
   limits: z.array(UsageLimitSchema),
+  manualResets: ManualResetsSchema.optional(),
   available: z.boolean(),
   lastUpdated: z.string(),
+  lastAttemptAt: z.string().optional(),
   source: UsageSourceSchema,
   error: z.string().optional(),
   /** When true, UI shows reauthenticate CTA with AUTH_REAUTH_MESSAGE. */

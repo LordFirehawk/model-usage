@@ -2,6 +2,12 @@ import AppKit
 import Charts
 import SwiftUI
 
+/// The one popover size, shared by the NSPopover and the SwiftUI root so they cannot drift.
+enum PopoverSize {
+    static let width: CGFloat = 660
+    static let height: CGFloat = 640
+}
+
 struct PopoverView: View {
     @ObservedObject var session: Session
 
@@ -48,7 +54,7 @@ struct PopoverView: View {
             FooterView(session: session)
         }
         .padding(16)
-        .frame(width: 480, height: 690)
+        .frame(width: PopoverSize.width, height: PopoverSize.height)
         .background(keyboardShortcuts)
     }
 
@@ -133,8 +139,19 @@ struct HeaderView: View {
                 if let selectionError = session.selectionError {
                     Text(selectionError).font(.caption2).foregroundStyle(.orange)
                 }
+                if let error = session.menuBarPinsError {
+                    Text(error).font(.caption2).foregroundStyle(.orange)
+                }
             }
             Spacer()
+            Menu("Menu bar") {
+                MenuBarPickers(session: session)
+            }
+            .disabled(session.savingMenuBarPins)
+            .help("Choose the AIs shown in your menu bar")
+            if session.savingMenuBarPins {
+                ProgressView().controlSize(.mini)
+            }
             Button {
                 session.refresh()
             } label: {
@@ -251,19 +268,14 @@ struct SettingsView: View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Menu bar value").font(.headline)
-                    Text("Work shows your API valuation for the current UTC day.")
+                    Text("Menu bar indicators").font(.headline)
+                    Text("Choose one to four indicators. Three or four add a second column with compact labels. Changes save automatically; quota reset countdowns stay visible.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                Picker("Menu bar value", selection: $session.menuBarSource) {
-                    ForEach(MenuBarSource.allCases, id: \.self) { source in
-                        Text(source.title).tag(source)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .accessibilityLabel("Menu bar value")
+                MenuBarPickers(session: session)
+                    .pickerStyle(.menu)
+                    .disabled(session.savingMenuBarPins)
                 Divider()
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Menu bar colour").font(.headline)
@@ -309,6 +321,9 @@ struct SettingsView: View {
                             .accessibilityLabel("Custom colour")
                     }
                 }
+                Toggle("Background behind text", isOn: $session.menuBarBackdrop)
+                    .toggleStyle(.switch)
+                    .help("A translucent pill behind the menu bar text so it stays readable on busy wallpapers")
                 Divider()
                 Button("Open provider settings…") {
                     session.open(.settings)
@@ -365,6 +380,45 @@ struct SettingsView: View {
 
     private enum MenuBarInkMode: Hashable {
         case automatic, custom
+    }
+}
+
+struct MenuBarPickers: View {
+    @ObservedObject var session: Session
+
+    var body: some View {
+        ForEach(0 ..< MenuBarPin.maximumCount, id: \.self) { index in
+            Picker("Indicator \(index + 1)", selection: selection(index)) {
+                if index > 0 {
+                    Text("Off").tag(Optional<MenuBarPin>.none)
+                }
+                ForEach(MenuBarPin.allCases.filter { !$0.isWork }, id: \.self) { pin in
+                    option(pin, index: index)
+                }
+                Divider()
+                ForEach(MenuBarPin.allCases.filter(\.isWork), id: \.self) { pin in
+                    option(pin, index: index)
+                }
+            }
+            // Pins stay contiguous: a slot opens once the one before it is set.
+            .disabled(index > session.menuBarPins.count)
+        }
+        if let error = session.menuBarPinsError {
+            Text(error)
+        }
+    }
+
+    private func selection(_ index: Int) -> Binding<MenuBarPin?> {
+        Binding(
+            get: { session.menuBarPins.indices.contains(index) ? session.menuBarPins[index] : nil },
+            set: { session.setMenuBarPin($0, at: index) }
+        )
+    }
+
+    private func option(_ pin: MenuBarPin, index: Int) -> some View {
+        Text(pin.title)
+            .tag(Optional(pin))
+            .disabled(session.menuBarPins.enumerated().contains { $0.offset != index && $0.element == pin })
     }
 }
 
@@ -663,45 +717,177 @@ struct StaleBanner: View {
     }
 }
 
+public func providerRows(_ ids: [String]) -> [[String]] {
+    let present = Set(ids)
+    let first = ["codex", "claude"].filter(present.contains)
+    var rows = first.isEmpty ? [] : [first]
+    if present.contains("cursor") { rows.append(["cursor"]) }
+    if present.contains("antigravity") { rows.append(["antigravity"]) }
+    var placed = Set(rows.flatMap { $0 }).union(["muse", "qwen"])
+    for id in ids where !placed.contains(id) {
+        placed.insert(id)
+        rows.append([id])
+    }
+    return rows
+}
+
+/// How a gauge's bar reads. Quota windows show what is left (`remaining`, the rainbow); a monthly credit pool
+/// like Qwen's shows what has been spent (`used`, one calm colour) so the bar grows through the month.
+public enum GaugeFill: Hashable, Sendable {
+    case remaining
+    case used
+}
+
+public func gaugeFill(providerID: String) -> GaugeFill {
+    providerID == "qwen" ? .used : .remaining
+}
+
+public func personalGaugeColumns(providerID: String, ids: [String]) -> [[String]] {
+    if providerID == "cursor" {
+        return [ids.filter { !["api-models", "other-models"].contains($0) }]
+    }
+    guard providerID == "antigravity" else { return [ids] }
+    let left = ["gemini-argon-wtu-weekly", "gemini-5h", "gemini-weekly"]
+    let right = ["3p-5h", "3p-weekly"]
+    let known = Set(left + right)
+    return [left.filter { ids.contains($0) } + ids.filter { !known.contains($0) },
+            right.filter { ids.contains($0) }]
+}
+
 struct ProvidersView: View {
     @ObservedObject var session: Session
     let capacity: PersonalCapacity
 
     var body: some View {
         ScrollView(showsIndicators: false) {
-            LazyVStack(spacing: 10) {
-                ForEach(capacity.providers) { provider in
-                    ProviderCard(
-                        provider: provider,
-                        selectedProviderID: capacity.selectedProviderID,
-                        selectingProviderID: session.selectingProviderID,
-                        onSelect: session.selectProvider
-                    )
-                }
-            }
+            ProvidersList(session: session, capacity: capacity)
         }
     }
 }
 
-struct ProviderCard: View {
-    let provider: Provider
-    let selectedProviderID: String
-    let selectingProviderID: String?
-    let onSelect: (String) -> Void
+/// The provider rows on their own so offscreen renders (and any future
+/// non-scrolling host) skip the ScrollView wrapper.
+struct ProvidersList: View {
+    @ObservedObject var session: Session
+    let capacity: PersonalCapacity
 
     var body: some View {
+        LazyVStack(spacing: 8) {
+            ForEach(providerRows(capacity.providers.map(\.id)), id: \.self) { row in
+                providerRow(row)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func providerRow(_ row: [String]) -> some View {
+        let byID = Dictionary(capacity.providers.map { ($0.id, $0) }) { first, _ in first }
+        if row == ["cursor"], let cursor = byID["cursor"] {
+            HStack(spacing: 8) {
+                providerCard(cursor, stretchToRowHeight: true)
+                GrokCard(provider: cursor)
+            }
+        } else if row.count == 2, let first = byID[row[0]], let second = byID[row[1]] {
+            HStack(alignment: .top, spacing: 8) {
+                providerCard(first, stretchToRowHeight: true)
+                providerCard(second, stretchToRowHeight: true)
+            }
+        } else if let provider = byID[row.first ?? ""] {
+            providerCard(provider, stretchToRowHeight: false, twoColumnGauges: provider.id == "antigravity")
+        }
+    }
+
+    private func providerCard(
+        _ provider: Provider,
+        stretchToRowHeight: Bool,
+        twoColumnGauges: Bool = false
+    ) -> ProviderCard {
+        ProviderCard(
+            provider: provider,
+            selectedProviderID: capacity.selectedProviderID,
+            canSelect: capacity.menuBarPins == nil,
+            selectingProviderID: session.selectingProviderID,
+            onSelect: session.selectProvider,
+            stretchToRowHeight: stretchToRowHeight,
+            twoColumnGauges: twoColumnGauges,
+            now: session.now
+        )
+    }
+}
+
+private struct GrokCard: View {
+    let provider: Provider
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label("Grok", systemImage: "sparkles").font(.headline)
+                Spacer()
+                Text("Remaining").font(.caption).foregroundStyle(.secondary)
+            }
+            HStack {
+                ring(.cursor, "Weekly", .mint)
+                ring(.cursorAPI, "API monthly", .purple)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(LinearGradient(colors: [.mint.opacity(0.1), .purple.opacity(0.13)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 9))
+        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.secondary.opacity(0.25)))
+        .help("Grok shares the Cursor models pool. API usage comes from Cursor’s separate API pool.")
+    }
+
+    private func ring(_ pin: MenuBarPin, _ label: String, _ color: Color) -> some View {
+        let value = provider.limits.first { pin.limitIDs.contains($0.id) }?.remaining?.value
+        return VStack(spacing: 4) {
+            ZStack {
+                Circle().stroke(.secondary.opacity(0.18), lineWidth: 5)
+                Circle().trim(from: 0, to: CGFloat(value ?? 0) / 100)
+                    .stroke(AngularGradient(colors: [color, .cyan, color], center: .center), style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                Text(value.map { "\($0)%" } ?? "—").font(.caption.bold()).monospacedDigit()
+            }
+            .frame(width: 48, height: 48)
+            Text(label).font(.caption)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+struct ProviderCard: View {
+    @Environment(\.colorScheme) private var scheme
+    let provider: Provider
+    let selectedProviderID: String
+    let canSelect: Bool
+    let selectingProviderID: String?
+    let onSelect: (String) -> Void
+    var stretchToRowHeight = false
+    var twoColumnGauges = false
+    var now = Date()
+
+    var body: some View {
+        let fill = gaugeFill(providerID: provider.id)
         let heading = accountHeading(displayName: provider.displayName, plan: provider.plan)
-        return VStack(alignment: .leading, spacing: 9) {
+        let card = VStack(alignment: .leading, spacing: 7) {
             HStack(alignment: .center, spacing: 8) {
                 Text(heading.title).font(.headline)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                 if let detail = heading.detail {
                     Text(detail)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        .truncationMode(.middle)
                 }
                 Spacer(minLength: 8)
-                providerSelectionButton
+                if provider.isEstimate {
+                    Text("ESTIMATE")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .help("Estimated from local logs, not read from the provider")
+                }
+                if canSelect { providerSelectionButton }
                 Text(statusLabel(provider.status))
                     .font(.caption2.bold())
                     .foregroundStyle(statusColor(provider.status))
@@ -709,11 +895,61 @@ struct ProviderCard: View {
             if case let .unavailable(reason) = provider.status, let reason {
                 Text(reason).font(.caption).foregroundStyle(.orange)
             }
-            ForEach(provider.limits) { limit in
-                GaugeRow(gauge: limit)
+            if case .connected = provider.status, let resets = provider.manualResets?.active(at: now) {
+                HStack(spacing: 5) {
+                    Label(resets.count == 1 ? "1 reset" : "\(resets.count) resets", systemImage: "arrow.counterclockwise.circle.fill")
+                        .font(.caption.bold())
+                        .foregroundStyle(scheme == .dark ? Color.mint : Color(hex: "006859"))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(.mint.opacity(0.12), in: Capsule())
+                    if let expiry = resets.expiries.first {
+                        Text("\(resets.count > 1 ? "First expires" : "Expires") \(expiry.formatted(.dateTime.day().month(.abbreviated).hour().minute()))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                    }
+                }
+                .help("Manual resets available. The date shows the earliest expiry in local time.")
+            }
+            let columns = personalGaugeColumns(providerID: provider.id, ids: provider.limits.map(\.id))
+            let gauges = Dictionary(provider.limits.map { ($0.id, $0) }) { first, _ in first }
+            let segmented = provider.id == "claude"
+            if segmented || provider.id == "codex",
+               let session = gauges[segmented ? "five_hour" : "primary"],
+               let week = gauges[segmented ? "seven_day" : "secondary"],
+               let core = session.remaining, let outline = week.remaining {
+                PairedQuotaBar(segmented: segmented, session: session, week: week, core: core, outline: outline, now: now)
+                ForEach(provider.limits.filter { $0.id != session.id && $0.id != week.id }) { gauge in
+                    GaugeRow(gauge: gauge, now: now)
+                }
+            } else if twoColumnGauges {
+                HStack(alignment: .top, spacing: 8) {
+                    ForEach(columns.indices, id: \.self) { index in
+                        VStack(alignment: .leading, spacing: 7) {
+                            ForEach(columns[index], id: \.self) { id in
+                                if let gauge = gauges[id] { GaugeRow(gauge: gauge, fill: fill, now: now) }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                    }
+                }
+            } else {
+                ForEach(columns[0], id: \.self) { id in
+                    if let gauge = gauges[id] { GaugeRow(gauge: gauge, fill: fill, now: now) }
+                }
             }
         }
-        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .padding(10)
+        Group {
+            if stretchToRowHeight {
+                card.frame(maxHeight: .infinity, alignment: .topLeading)
+            } else {
+                card
+            }
+        }
         .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 9))
         .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.secondary.opacity(0.25)))
     }
@@ -1193,8 +1429,117 @@ struct CompactMemberRow: View {
     }
 }
 
+private struct PairedQuotaBar: View {
+    let segmented: Bool
+    let session: Gauge
+    let week: Gauge
+    let core: Percent
+    let outline: Percent
+    let now: Date
+    @Environment(\.colorScheme) private var scheme
+
+    private var lavender: Color {
+        Color(hex: scheme == .dark ? "c1acff" : "7045bf")
+    }
+
+    var body: some View {
+        if segmented {
+            VStack(spacing: 10) {
+                HStack {
+                    reading("5-hour", session, core, weekly: false)
+                    Spacer(minLength: 4)
+                    reading("Weekly", week, outline, weekly: true)
+                }
+                VStack(spacing: 3) {
+                    rail(core, weekly: false)
+                    rail(outline, weekly: true)
+                }
+                .accessibilityHidden(true)
+            }
+        } else {
+            nested
+        }
+    }
+
+    private func rail(_ percent: Percent, weekly: Bool) -> some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Color.primary.opacity(0.15)
+                Group {
+                    if weekly { lavender } else { RainbowBar.spectrum }
+                }
+                .mask(alignment: .leading) {
+                    Rectangle().frame(width: proxy.size.width * CGFloat(percent.value) / 100)
+                }
+            }
+            .mask {
+                HStack(spacing: 2) {
+                    ForEach(0..<20, id: \.self) { _ in
+                        RoundedRectangle(cornerRadius: 1)
+                    }
+                }
+            }
+        }
+        .frame(height: 8)
+    }
+
+    private var nested: some View {
+        VStack(spacing: 7) {
+            reading("5-hour", session, core, weekly: false)
+            GeometryReader { proxy in
+                ZStack {
+                    Capsule().strokeBorder(Color.primary.opacity(0.15), lineWidth: 3)
+                    Capsule().strokeBorder(lavender, lineWidth: 3)
+                        .mask(alignment: .leading) {
+                            Rectangle().frame(width: proxy.size.width * CGFloat(outline.value) / 100)
+                        }
+                    RainbowBar(percent: core).padding(6)
+                }
+            }
+            .frame(height: 23)
+            .accessibilityHidden(true)
+            reading("Weekly", week, outline, weekly: true)
+        }
+    }
+
+    private func reading(_ label: String, _ gauge: Gauge, _ percent: Percent, weekly: Bool) -> some View {
+        let layout = segmented
+            ? AnyLayout(VStackLayout(alignment: weekly ? .trailing : .leading, spacing: 3))
+            : AnyLayout(HStackLayout(spacing: 6))
+        return layout {
+            HStack(spacing: 6) {
+                if weekly {
+                    Circle().strokeBorder(lavender, lineWidth: 2).frame(width: 10, height: 10)
+                } else {
+                    RainbowBar(percent: Percent(clamping: 100)).frame(width: 10, height: 10)
+                }
+                Text(label)
+            }
+            Text("\(percent.value)%")
+                .font(.system(size: segmented ? 23 : 16, weight: .bold))
+                .foregroundStyle(weekly ? lavender : Color(hex: CapacityTint.hex(for: percent, lightBackground: scheme == .light)))
+                .accessibilityLabel("\(percent.value) percent remaining")
+            if !segmented { Spacer(minLength: 2) }
+            if let reset = gauge.resetsAt {
+                let duration = MenuBarTitle.countdown(to: reset, now: now)
+                Text(duration == "due" ? "Resetting" : "Resets in " + duration)
+                    .font(.callout).foregroundStyle(.secondary)
+            } else if let footnote = gauge.footnote {
+                Text(footnote).font(.callout).foregroundStyle(.secondary)
+            }
+        }
+        .monospacedDigit()
+        .lineLimit(1)
+        .minimumScaleFactor(0.85)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct GaugeRow: View {
     let gauge: Gauge
+    var fill: GaugeFill = .remaining
+    /// Only `.used` reads it, to tick "Resets in 12d" from `resetsAt` without a refetch.
+    var now = Date()
 
     var body: some View {
         VStack(spacing: 4) {
@@ -1203,7 +1548,7 @@ struct GaugeRow: View {
                     .font(.caption)
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                if let footnote = gauge.footnote, !footnote.isEmpty {
+                if let footnote, !footnote.isEmpty {
                     Text(footnote)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
@@ -1212,18 +1557,69 @@ struct GaugeRow: View {
                 }
                 Text(gauge.valueLabel)
                     .font(.caption.bold())
-                    .foregroundStyle(capacityColor(gauge.remaining))
+                    .foregroundStyle(fill == .used ? Color.primary : capacityColor(gauge.remaining))
                     .lineLimit(1)
                     .layoutPriority(2)
             }
             if let remaining = gauge.remaining {
-                RainbowBar(percent: remaining).frame(height: 8)
+                switch fill {
+                case .remaining:
+                    RainbowBar(percent: remaining).frame(height: 8)
+                case .used:
+                    UsedBar(used: Percent(clamping: Double(100 - remaining.value))).frame(height: 8)
+                }
             }
         }
+    }
+
+    private var footnote: String? {
+        if fill == .used, let resetsAt = gauge.resetsAt {
+            let countdown = MenuBarTitle.countdown(to: resetsAt, now: now)
+            return countdown == "due" ? "Resetting" : "Resets in " + MenuBarTitle.compactReset(countdown)
+        }
+        return gauge.footnote
+    }
+}
+
+/// A 0→100 bar filled by the share already spent, in one calm colour (no rainbow: spending is expected).
+struct UsedBar: View {
+    static let fillHex = "818cf8"
+    let used: Percent
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.primary.opacity(0.12))
+                Capsule()
+                    .fill(Color(hex: Self.fillHex))
+                    .frame(width: geometry.size.width * CGFloat(used.value) / 100)
+            }
+        }
+        .accessibilityElement()
+        .accessibilityLabel("\(used.value)% used")
     }
 }
 
 struct RainbowBar: View {
+    static var spectrum: LinearGradient {
+        LinearGradient(
+            stops: [
+                .init(color: Color(hex: "ef4444"), location: 0.00),
+                .init(color: Color(hex: "ef4444"), location: 0.18),
+                .init(color: Color(hex: "f97316"), location: 0.22),
+                .init(color: Color(hex: "f97316"), location: 0.38),
+                .init(color: Color(hex: "eab308"), location: 0.42),
+                .init(color: Color(hex: "eab308"), location: 0.58),
+                .init(color: Color(hex: "10b981"), location: 0.62),
+                .init(color: Color(hex: "10b981"), location: 0.78),
+                .init(color: Color(hex: "3b82f6"), location: 0.82),
+                .init(color: Color(hex: "3b82f6"), location: 1.00),
+            ],
+            startPoint: .leading,
+            endPoint: .trailing
+        )
+    }
+
     let percent: Percent
 
     var body: some View {
@@ -1231,22 +1627,7 @@ struct RainbowBar: View {
             let fraction = CGFloat(percent.value) / 100
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.primary.opacity(0.12))
-                LinearGradient(
-                    stops: [
-                        .init(color: Color(hex: "ef4444"), location: 0.00),
-                        .init(color: Color(hex: "ef4444"), location: 0.18),
-                        .init(color: Color(hex: "f97316"), location: 0.22),
-                        .init(color: Color(hex: "f97316"), location: 0.38),
-                        .init(color: Color(hex: "eab308"), location: 0.42),
-                        .init(color: Color(hex: "eab308"), location: 0.58),
-                        .init(color: Color(hex: "10b981"), location: 0.62),
-                        .init(color: Color(hex: "10b981"), location: 0.78),
-                        .init(color: Color(hex: "3b82f6"), location: 0.82),
-                        .init(color: Color(hex: "3b82f6"), location: 1.00),
-                    ],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
+                Self.spectrum
                 .frame(width: geometry.size.width)
                 .mask(alignment: .leading) {
                     Capsule().frame(width: geometry.size.width * fraction)

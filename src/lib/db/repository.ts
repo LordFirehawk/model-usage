@@ -95,7 +95,7 @@ export function getLatestUsage(provider: ProviderId): ProviderUsage | undefined 
     return undefined;
   }
   const parsed = ProviderUsageSchema.safeParse(JSON.parse(row.payloadJson));
-  return parsed.success ? parsed.data : undefined;
+  return parsed.success ? normalizeLatestUsage(parsed.data) : undefined;
 }
 
 export function getAllLatestUsage(): ProviderUsage[] {
@@ -104,10 +104,20 @@ export function getAllLatestUsage(): ProviderUsage[] {
   for (const row of rows) {
     const parsed = ProviderUsageSchema.safeParse(JSON.parse(row.payloadJson));
     if (parsed.success) {
-      results.push(parsed.data);
+      results.push(normalizeLatestUsage(parsed.data));
     }
   }
   return results;
+}
+
+function normalizeLatestUsage(usage: ProviderUsage): ProviderUsage {
+  if (usage.provider !== "cursor") return usage;
+
+  // Older cached Cursor snapshots can still contain the retired aggregate bar.
+  return {
+    ...usage,
+    limits: usage.limits.filter((limit) => limit.id !== "included-total"),
+  };
 }
 
 function maybeInsertSnapshots(usage: ProviderUsage): void {

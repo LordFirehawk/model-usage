@@ -110,6 +110,53 @@ function centsToUsd(cents: number): number {
   return roundUsd(cents / 100);
 }
 
+/** INT32_MAX sentinel from the live API: unlimited on-demand on Premium. */
+export const CURSOR_UNLIMITED_LIMIT_CENTS = 2147483647;
+
+export function isCursorOnDemandUnlimited(limitCents: number): boolean {
+  return limitCents >= CURSOR_UNLIMITED_LIMIT_CENTS;
+}
+
+export function buildCursorOnDemandLimit(options: {
+  usedCents: number;
+  limitCents: number;
+  remainingCents: number;
+  resetsAt?: string;
+  resetDescription?: string;
+}): UsageLimit | undefined {
+  const { usedCents, limitCents, remainingCents, resetsAt, resetDescription } =
+    options;
+  if (limitCents <= 0) {
+    return undefined;
+  }
+  const usedUsd = centsToUsd(usedCents);
+  if (isCursorOnDemandUnlimited(limitCents)) {
+    return {
+      id: "on-demand",
+      name: "On-demand",
+      usedPercent: 0,
+      remainingPercent: 100,
+      usedAmount: usedUsd,
+      unit: "usd",
+      resetsAt,
+      resetDescription,
+    };
+  }
+  const usedPercent = clampPercent((usedCents / limitCents) * 100);
+  return {
+    id: "on-demand",
+    name: "On-demand",
+    usedPercent,
+    remainingPercent: clampPercent(100 - usedPercent),
+    usedAmount: usedUsd,
+    remainingAmount: centsToUsd(remainingCents),
+    limitAmount: centsToUsd(limitCents),
+    unit: "usd",
+    resetsAt,
+    resetDescription,
+  };
+}
+
 async function usageFromPersonalLive(options?: {
   refreshedAt?: string;
 }): Promise<{ ok: true; usage: ProviderUsage } | { ok: false; reason: string }> {
@@ -127,25 +174,15 @@ async function usageFromPersonalLive(options?: {
     ? formatResetFromIso(resetsAt)
     : undefined;
 
+  const cursorUsed = clampPercent(live.autoPercentUsed);
   const apiUsed = clampPercent(live.apiPercentUsed);
-  const totalUsed = clampPercent(live.totalPercentUsed);
-
-  const onDemandLimitUsd = centsToUsd(live.onDemand.limitCents);
-  const onDemandUsedUsd = centsToUsd(live.onDemand.usedCents);
-  const onDemandRemainingUsd = centsToUsd(live.onDemand.remainingCents);
-  const onDemandUsedPercent =
-    live.onDemand.limitCents > 0
-      ? clampPercent(
-          (live.onDemand.usedCents / live.onDemand.limitCents) * 100,
-        )
-      : 0;
 
   const limits: UsageLimit[] = [
     {
-      id: "included-total",
-      name: "Included total",
-      usedPercent: totalUsed,
-      remainingPercent: clampPercent(100 - totalUsed),
+      id: "cursor-models",
+      name: "Cursor models",
+      usedPercent: cursorUsed,
+      remainingPercent: clampPercent(100 - cursorUsed),
       unit: "percentage",
       resetsAt,
       resetDescription,
@@ -161,19 +198,15 @@ async function usageFromPersonalLive(options?: {
     },
   ];
 
-  if (live.onDemand.limitCents > 0) {
-    limits.push({
-      id: "on-demand",
-      name: "On-demand",
-      usedPercent: onDemandUsedPercent,
-      remainingPercent: clampPercent(100 - onDemandUsedPercent),
-      usedAmount: onDemandUsedUsd,
-      remainingAmount: onDemandRemainingUsd,
-      limitAmount: onDemandLimitUsd,
-      unit: "usd",
-      resetsAt,
-      resetDescription,
-    });
+  const onDemand = buildCursorOnDemandLimit({
+    usedCents: live.onDemand.usedCents,
+    limitCents: live.onDemand.limitCents,
+    remainingCents: live.onDemand.remainingCents,
+    resetsAt,
+    resetDescription,
+  });
+  if (onDemand) {
+    limits.push(onDemand);
   }
 
   return {

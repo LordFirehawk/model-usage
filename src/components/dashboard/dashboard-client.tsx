@@ -24,6 +24,15 @@ interface DashboardPayload {
   zenFreeModels?: ZenFreeModelSnapshot;
 }
 
+/** Layout-only order: two columns at md+ (Codex|Claude, Cursor|Muse, Antigravity full-width). */
+const DASHBOARD_LAYOUT_ORDER: ProviderId[] = [
+  "codex",
+  "claude",
+  "cursor",
+  "muse",
+  "antigravity",
+];
+
 export function DashboardClient(): React.JSX.Element {
   const [data, setData] = useState<DashboardPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -203,9 +212,17 @@ export function DashboardClient(): React.JSX.Element {
     return () => window.clearInterval(id);
   }, []);
 
-  const usages = DASHBOARD_PROVIDER_ORDER.map(
-    (id) =>
-      data?.usages.find((item) => item.provider === id) ?? placeholderUsage(id),
+  const usagesById = new Map(
+    DASHBOARD_PROVIDER_ORDER.map(
+      (id) =>
+        [
+          id,
+          data?.usages.find((item) => item.provider === id) ?? placeholderUsage(id),
+        ] as const,
+    ),
+  );
+  const displayUsages = DASHBOARD_LAYOUT_ORDER.map(
+    (id) => usagesById.get(id) ?? placeholderUsage(id),
   );
 
   return (
@@ -242,7 +259,7 @@ export function DashboardClient(): React.JSX.Element {
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
-        {usages.map((usage) => (
+        {displayUsages.map((usage) => (
           <ProviderCard
             key={usage.provider}
             usage={usage}
@@ -255,6 +272,7 @@ export function DashboardClient(): React.JSX.Element {
             onRefreshModelStats={() =>
               void refreshModelStats({ force: true, provider: usage.provider })
             }
+            className={usage.provider === "antigravity" ? "md:col-span-2" : undefined}
           />
         ))}
       </div>

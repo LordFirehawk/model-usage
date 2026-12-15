@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import { countdown, quotaPace, usageMetric } from "@/lib/capacity/pace";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,7 +17,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { CAPACITY_TOOLTIP, resolveRemainingPercent } from "@/lib/capacity/score";
+import { CAPACITY_TOOLTIP } from "@/lib/capacity/score";
 import type { CapacityRanking, ProviderUsage, UsageLimit } from "@/lib/types";
 import type { ProviderModelStats } from "@/lib/model-stats/types";
 import { ModelStatsSection } from "@/components/dashboard/model-stats-section";
@@ -41,7 +43,18 @@ function sourceLabel(source: ProviderUsage["source"]): string {
   }
 }
 
+function isUnlimitedUsdLimit(limit: UsageLimit): boolean {
+  return (
+    limit.unit === "usd" &&
+    typeof limit.usedAmount === "number" &&
+    typeof limit.limitAmount !== "number"
+  );
+}
+
 function formatAmount(limit: UsageLimit): string | undefined {
+  if (isUnlimitedUsdLimit(limit)) {
+    return `$${(limit.usedAmount ?? 0).toFixed(2)} spent · unlimited`;
+  }
   if (
     typeof limit.usedAmount === "number" &&
     typeof limit.limitAmount === "number"
@@ -86,6 +99,7 @@ export function ProviderCard({
   modelStats,
   modelStatsLoading,
   onRefreshModelStats,
+  className,
 }: {
   usage: ProviderUsage;
   refreshing?: boolean;
@@ -95,14 +109,22 @@ export function ProviderCard({
   modelStats?: ProviderModelStats;
   modelStatsLoading?: boolean;
   onRefreshModelStats?: () => void;
+  className?: string;
 }): React.JSX.Element {
+  const [now, setNow] = useState<number | null>(null);
+  useEffect(() => {
+    const initial = setTimeout(() => setNow(Date.now()), 0);
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => { clearTimeout(initial); clearInterval(timer); };
+  }, []);
+  const outdated = usage.limits.length > 0 && (!usage.available || (now !== null && now - Date.parse(usage.lastUpdated) > 600_000));
   const bannerText = usage.needsReauth
     ? AUTH_REAUTH_MESSAGE
     : usage.error;
 
   return (
-    <Card className="border-border/70 bg-card/80">
-      <CardHeader className="gap-2">
+    <Card className={`border-border/70 bg-card/80 [--card-spacing:0.75rem]${className ? ` ${className}` : ""}`}>
+      <CardHeader className="gap-1">
         <div className="flex items-start justify-between gap-3">
           <div>
             <CardTitle className="font-heading text-lg tracking-tight">
@@ -113,6 +135,7 @@ export function ProviderCard({
                 {usage.available ? "Connected" : "Unavailable"}
               </Badge>
               <Badge variant="outline">{sourceLabel(usage.source)}</Badge>
+              {outdated ? <Badge variant="outline" title={`Last successful data: ${usage.lastUpdated}`}>Outdated</Badge> : null}
               {usage.plan ? <Badge variant="outline">{usage.plan}</Badge> : null}
             </CardDescription>
           </div>
@@ -143,9 +166,9 @@ export function ProviderCard({
           </div>
         </div>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="space-y-3">
         {bannerText ? (
-          <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-100">
+          <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-sm text-amber-100">
             {bannerText}
           </p>
         ) : null}
@@ -154,20 +177,23 @@ export function ProviderCard({
           <p className="text-sm text-muted-foreground">No limits reported yet.</p>
         ) : null}
 
-        <div className="space-y-3">
+        <div className={usage.provider === "antigravity" ? "grid gap-x-4 gap-y-2 md:grid-cols-2" : "space-y-2"}>
           {usage.limits.map((limit) => {
             // Round remaining first, then derive used so labels always sum to 100.
-            const remainingRaw = resolveRemainingPercent(limit);
+            const unlimited = isUnlimitedUsdLimit(limit);
+            const metric = usageMetric(limit);
+            const pace = unlimited ? ({ kind: "unknown" } as const) : quotaPace(limit, usage.lastUpdated);
+            const remainingRaw = metric.kind === "quota" && !unlimited ? metric.remaining : undefined;
             const remaining =
               remainingRaw !== undefined ? Math.round(remainingRaw) : undefined;
             const used = remaining !== undefined ? 100 - remaining : undefined;
             const amount = formatAmount(limit);
             return (
-              <div key={limit.id} className="space-y-1.5">
+              <div key={limit.id} className="space-y-1">
                 <div className="flex items-baseline justify-between gap-3 text-sm">
                   <span className="font-medium">{limit.name}</span>
                   <span
-                    className={`tabular-nums ${getCapacityColorClass(remaining)}`}
+                    className={`tabular-nums ${unlimited ? "text-muted-foreground" : getCapacityColorClass(remaining)}`}
                   >
                     {amount
                       ? amount
@@ -176,12 +202,14 @@ export function ProviderCard({
                         : "—"}
                   </span>
                 </div>
-                {remaining !== undefined ? (
-                  <Progress value={remaining} className="h-2" />
+                {remaining !== undefined && !unlimited ? (
+                  <Progress value={remaining} className="h-1.5" />
                 ) : null}
                 <div className="flex justify-between text-xs text-muted-foreground">
                   <span className="tabular-nums">
-                    {remaining !== undefined && used !== undefined ? (
+                    {unlimited ? (
+                      <span>Unlimited</span>
+                    ) : remaining !== undefined && used !== undefined ? (
                       <>
                         <span className={getCapacitySubtextClass(remaining)}>
                           {remaining}% remaining
@@ -200,13 +228,20 @@ export function ProviderCard({
                     )}
                   </span>
                   <span>
-                    {limit.resetDescription
+                    {pace.kind === "not-started"
+                      ? "Not started"
+                      : limit.resetsAt && now !== null && countdown(limit.resetsAt, now)
+                        ? `Reset ${countdown(limit.resetsAt, now)}`
+                        : limit.resetDescription
                       ? `Reset ${limit.resetDescription}`
                       : limit.resetsAt
                         ? `Reset ${formatTime(limit.resetsAt)}`
                         : ""}
                   </span>
                 </div>
+                {pace.kind === "ahead" ? <p className="text-xs text-amber-300">At this pace, limit {now !== null ? `in ${countdown(pace.runsOutAt, now)}` : `at ${formatTime(pace.runsOutAt)}`} · estimate</p>
+                  : pace.kind === "on-track" ? <p className="text-xs text-muted-foreground">At this pace, ~{pace.sparePercent}% left at reset</p>
+                  : pace.kind === "exhausted" ? <p className="text-xs text-rose-300">Limit reached</p> : null}
               </div>
             );
           })}

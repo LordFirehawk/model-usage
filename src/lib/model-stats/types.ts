@@ -13,6 +13,8 @@ export const ModelUsageRowSchema = z.object({
   /** Cursor-local usage units (not always tokens). */
   usageUnits: z.number().nonnegative().optional(),
   costCents: z.number().nonnegative().optional(),
+  estimatedCostCents: z.number().nonnegative().optional(),
+  unpriced: z.boolean().optional(),
 });
 
 export type ModelUsageRow = z.infer<typeof ModelUsageRowSchema>;
@@ -41,6 +43,8 @@ export type MutableModelAgg = {
   cacheCreationTokens: number;
   usageUnits: number;
   costCents: number;
+  estimatedCostCents: number;
+  unpriced: boolean;
 };
 
 export function emptyAgg(modelId: string, displayName = modelId): MutableModelAgg {
@@ -54,6 +58,8 @@ export function emptyAgg(modelId: string, displayName = modelId): MutableModelAg
     cacheCreationTokens: 0,
     usageUnits: 0,
     costCents: 0,
+    estimatedCostCents: 0,
+    unpriced: false,
   };
 }
 
@@ -79,6 +85,8 @@ export function finalizeAggs(
         totalTokens,
         usageUnits: row.usageUnits > 0 ? row.usageUnits : undefined,
         costCents: row.costCents > 0 ? row.costCents : undefined,
+        estimatedCostCents: !row.unpriced && row.estimatedCostCents > 0 ? row.estimatedCostCents : undefined,
+        unpriced: row.unpriced || undefined,
       };
     })
     .filter((row) => {

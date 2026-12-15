@@ -118,6 +118,8 @@ function migrate(sqlite: Database.Database): void {
   seed.run("claude", "Claude Code", "statusline", "Claude Code status-line JSON");
   seed.run("antigravity", "Antigravity", "local-cli", "Cloud Code retrieveUserQuotaSummary");
   seed.run("cursor", "Cursor", "manual", "Manual tracking");
+  seed.run("qwen", "Qwen", "estimated", "Estimated from local Qwen Code token usage logs");
+  seed.run("muse", "Muse", "local-cli", "Local Muse CLI `muse usage --json` allowance");
 }
 
 function migrateZenFreeModelLatest(sqlite: Database.Database): void {

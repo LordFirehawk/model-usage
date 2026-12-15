@@ -28,6 +28,11 @@ export function trayPreferencesPath(): string {
 export function readTrayPreferences(path = trayPreferencesPath()): TrayPreferences {
   try {
     const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
+    if (parsed && typeof parsed === "object" && "menuBarPins" in parsed && Array.isArray(parsed.menuBarPins)) {
+      const retired = new Set(["personal:muse", "personal:qwen", "personal:antigravity-argon"]);
+      const pins = parsed.menuBarPins.filter((pin) => !retired.has(pin));
+      parsed.menuBarPins = pins.length > 0 ? pins : undefined;
+    }
     const result = TrayPreferencesSchema.safeParse(parsed);
     return result.success ? result.data : { ...DEFAULT_PREFERENCES };
   } catch {
@@ -98,6 +103,9 @@ export function agentToProvider(agent: string): ProviderId | undefined {
       return "antigravity";
     case "cursor":
       return "cursor";
+    case "qwen":
+    case "qwen-code":
+      return "qwen";
     default:
       return undefined;
   }

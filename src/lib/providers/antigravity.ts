@@ -1,7 +1,8 @@
 import { z } from "zod";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
-import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { access, copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
 import {
   getLatestIngest,
   getLatestUsage,
@@ -115,8 +116,180 @@ const GetUserStatusSchema = z.object({
     .optional(),
 });
 
+const CliUsageSchema = z.object({
+  command: z
+    .object({
+      data: z
+        .object({
+          groups: z
+            .array(
+              z.object({
+                name: z.string().optional(),
+                buckets: z
+                  .array(
+                    z.object({
+                      id: z.string().optional(),
+                      name: z.string().optional(),
+                      window: z.string().optional(),
+                      remaining_fraction: z.number().optional(),
+                      reset_time: z.string().optional(),
+                    }),
+                  )
+                  .optional(),
+              }),
+            )
+            .optional(),
+        })
+        .optional(),
+    })
+    .optional(),
+});
+
 const ADAPTER_METHOD =
   "Antigravity CLI Keychain OAuth retrieveUserQuotaSummary (IDE not required)";
+const CLI_ADAPTER_METHOD = "Antigravity CLI `agy -p /usage` (real quota buckets)";
+
+/** Cloud Code returns placeholder quotas (100% + reset = now + window) for some accounts. */
+export const PLACEHOLDER_QUOTA_NOTE =
+  "Cloud Code returned placeholder quotas (100% remaining, resets sliding with fetch time); real usage unavailable.";
+const PLACEHOLDER_RESET_TOLERANCE_MS = 2 * 60_000;
+const CLI_PRINT_TIMEOUT_SECONDS = 45;
+export const ANTIGRAVITY_CLI_TIMEOUT_MS = 50_000;
+
+function bucketWindowMs(bucket: {
+  bucketId?: string;
+  window?: string;
+}): number | undefined {
+  const hint = `${bucket.bucketId ?? ""} ${bucket.window ?? ""}`.toLowerCase();
+  if (/(^|[-_\s])5h\b|five[-_\s]?hour|5[-_\s]?hour/.test(hint)) return 5 * 3_600_000;
+  if (/weekly|7d|week/.test(hint)) return 7 * 86_400_000;
+  return undefined;
+}
+
+/**
+ * True when every bucket is 100% remaining and every reset time sits within ~2 minutes of
+ * (fetch time + its window). "All 100%" alone is a legitimate state and is not flagged.
+ */
+export function isPlaceholderQuotaSummary(raw: unknown, now: number = Date.now()): boolean {
+  const parsed = RetrieveUserQuotaSummarySchema.safeParse(raw);
+  if (!parsed.success) return false;
+  const buckets = (parsed.data.groups ?? []).flatMap((group) => group.buckets ?? []);
+  if (buckets.length === 0) return false;
+  return buckets.every((bucket) => {
+    const fraction = bucket.remainingFraction ?? bucket.remaining?.remainingFraction;
+    const windowMs = bucketWindowMs(bucket);
+    const reset = bucket.resetTime ? Date.parse(bucket.resetTime) : NaN;
+    if (fraction !== 1 || windowMs === undefined || !Number.isFinite(reset)) return false;
+    return Math.abs(reset - (now + windowMs)) <= PLACEHOLDER_RESET_TOLERANCE_MS;
+  });
+}
+
+export function normalizeAntigravityCliUsage(
+  raw: unknown,
+  plan?: string,
+): ProviderUsage {
+  const parsed = CliUsageSchema.safeParse(raw);
+  const base = {
+    provider: "antigravity" as const,
+    displayName: "Antigravity",
+    lastUpdated: isoNow(),
+    source: "local-cli" as const,
+    adapterMethod: CLI_ADAPTER_METHOD,
+    plan,
+  };
+  const limits: UsageLimit[] = [];
+  if (parsed.success) {
+    for (const group of parsed.data.command?.data?.groups ?? []) {
+      for (const bucket of group.buckets ?? []) {
+        if (!bucket.id || typeof bucket.remaining_fraction !== "number") continue;
+        limits.push(
+          officialBucketToLimit(bucket.id, {
+            remaining_fraction: bucket.remaining_fraction,
+            reset_time: bucket.reset_time,
+          }),
+        );
+      }
+    }
+  }
+  if (limits.length === 0) {
+    return {
+      ...base,
+      limits: [],
+      available: false,
+      error: "Antigravity CLI /usage output had no quota buckets.",
+    };
+  }
+  return { ...base, limits: sortAntigravityLimits(limits), available: true };
+}
+
+export function parseAntigravityCliOutput(stdout: string, plan?: string): ProviderUsage {
+  let json: unknown;
+  try {
+    json = JSON.parse(stdout);
+  } catch {
+    const start = stdout.indexOf("{");
+    try {
+      json = start >= 0 ? JSON.parse(stdout.slice(start)) : undefined;
+    } catch {
+      json = undefined;
+    }
+  }
+  return normalizeAntigravityCliUsage(json, plan);
+}
+
+async function isExecutable(file: string): Promise<boolean> {
+  try {
+    await access(file, fsConstants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function resolveAgyExecutable(): Promise<string | undefined> {
+  const dirs = [
+    path.join(homedir(), ".local", "bin"),
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+    ...(process.env.PATH ?? "").split(path.delimiter).filter(Boolean),
+  ];
+  for (const dir of dirs) {
+    const candidate = path.join(dir, "agy");
+    if (await isExecutable(candidate)) return candidate;
+  }
+  return which("agy");
+}
+
+export async function fetchAntigravityCliUsage(plan?: string): Promise<ProviderUsage> {
+  const executable = await resolveAgyExecutable();
+  if (!executable) {
+    return unavailable("agy executable not found.");
+  }
+  const result = await runCommand(
+    executable,
+    [
+      "-p",
+      "/usage",
+      "--output-format",
+      "json",
+      "--print-timeout",
+      `${CLI_PRINT_TIMEOUT_SECONDS}s`,
+    ],
+    {
+      timeoutMs: ANTIGRAVITY_CLI_TIMEOUT_MS,
+      cwd: tmpdir(),
+      env: {
+        ...process.env,
+        PATH: [path.dirname(executable), process.env.PATH ?? "/usr/bin:/bin"].join(path.delimiter),
+      },
+    },
+  );
+  const usage = parseAntigravityCliOutput(result.stdout, plan);
+  if (!usage.available && result.code !== 0) {
+    return { ...usage, error: `agy /usage failed: ${result.stderr.trim().slice(0, 200)}` };
+  }
+  return usage;
+}
 
 function settingsPath(): string {
   return path.join(homedir(), ".gemini", "antigravity-cli", "settings.json");
@@ -176,12 +349,20 @@ export class AntigravityProvider implements UsageProvider {
 
   async getUsage(): Promise<ProviderUsage> {
     const cached = getLatestUsage("antigravity");
-    if (cached?.available && cached.source === "official-api") {
+    // Only CLI-sourced rows are trusted as-is: older official-api rows may hold
+    // Cloud Code placeholder quotas (100% everywhere).
+    if (cached?.available && cached.source === "local-cli" && !cached.error) {
       return cached;
     }
 
-    const live = await this.fromOAuth();
-    if (live.available) {
+    const cli = await fetchAntigravityCliUsage(cached?.plan);
+    if (cli.available) {
+      saveLatestUsage(cli);
+      return cli;
+    }
+
+    const { usage: live, placeholder } = await this.fromOAuthChecked();
+    if (live.available && !placeholder) {
       saveLatestUsage(live);
       return live;
     }
@@ -197,7 +378,7 @@ export class AntigravityProvider implements UsageProvider {
       return fromIngest;
     }
 
-    if (cached?.available) {
+    if (cached?.available && !(placeholder && cached.source === "official-api")) {
       return cached;
     }
 
@@ -211,8 +392,14 @@ export class AntigravityProvider implements UsageProvider {
 
   async refresh(): Promise<ProviderUsage> {
     const executable = await which("agy");
-    const live = await this.fromOAuth();
-    if (live.available) {
+    const cli = await fetchAntigravityCliUsage(getLatestUsage("antigravity")?.plan);
+    if (cli.available) {
+      saveLatestUsage(cli);
+      return cli;
+    }
+
+    const { usage: live, placeholder } = await this.fromOAuthChecked();
+    if (live.available && !placeholder) {
       saveLatestUsage(live);
       return live;
     }
@@ -236,6 +423,12 @@ export class AntigravityProvider implements UsageProvider {
           fromIngest.error ??
           `${live.error ?? "Live Antigravity OAuth unavailable."} Showing status-line ingest instead.`,
       };
+    }
+
+    if (live.available && placeholder) {
+      // Nothing better exists: surface the placeholder summary, flagged as untrusted.
+      saveLatestUsage(live);
+      return live;
     }
 
     let unavailableUsage: ProviderUsage;
@@ -275,15 +468,26 @@ export class AntigravityProvider implements UsageProvider {
     return merged;
   }
 
-  private async fromOAuth(): Promise<ProviderUsage> {
+  private async fromOAuthChecked(): Promise<{
+    usage: ProviderUsage;
+    placeholder: boolean;
+  }> {
+    const fetchedAt = Date.now();
     const result = await loadLiveAntigravityUsage();
     if (!result.ok) {
       const usage = unavailable(result.error);
-      return result.unauthorized === true
-        ? withAuthReauthNeeded(usage)
-        : usage;
+      return {
+        usage: result.unauthorized === true ? withAuthReauthNeeded(usage) : usage,
+        placeholder: false,
+      };
     }
-    return normalizeRetrieveUserQuotaSummary(result.summary, result.plan);
+    const usage = normalizeRetrieveUserQuotaSummary(result.summary, result.plan);
+    const placeholder =
+      usage.available && isPlaceholderQuotaSummary(result.summary, fetchedAt);
+    return {
+      usage: placeholder ? { ...usage, error: PLACEHOLDER_QUOTA_NOTE } : usage,
+      placeholder,
+    };
   }
 
   private fromIngest(): ProviderUsage | undefined {
@@ -577,6 +781,7 @@ function officialBucketToLimit(
 
   return {
     id: key,
+    periodDurationMs: key.endsWith("-5h") ? 5 * 3_600_000 : key.endsWith("-weekly") ? 7 * 86_400_000 : undefined,
     name: prettyQuotaKey(key),
     usedPercent,
     remainingPercent,

@@ -43,7 +43,7 @@ export default function RootLayout({
       <body className="flex min-h-full flex-col bg-background text-foreground">
         <TooltipProvider>
           <AppNav />
-          <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
+          <main className="mx-auto w-full max-w-[94rem] flex-1 px-4 py-6">
             {children}
           </main>
         </TooltipProvider>
